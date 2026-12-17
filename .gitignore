@@ -10,3 +10,5 @@
 # 상담기록 앱의 백업·저장 파일(JSON)
 *.json
 !package.json
+# 조립 도구 설치물
+node_modules/

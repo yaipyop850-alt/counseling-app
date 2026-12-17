@@ -1,0 +1,1895 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>학생 상담 관리</title>
+%%HEAD%%
+<style>
+  body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; background: #f8f9fa; }
+  .pin-input { -webkit-text-security: disc; letter-spacing: 1em; text-indent: 1em; }
+  .shake { animation: shake .35s; }
+  @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
+  .fade-in { animation: fadeIn .2s ease-out; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .cal-cell { min-height: 92px; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  details > summary { list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details[open] .chev { transform: rotate(90deg); }
+</style>
+</head>
+<body class="text-slate-800 min-h-screen">
+
+<div id="toast-root" class="fixed top-4 right-4 z-[70] flex flex-col gap-2 pointer-events-none"></div>
+<div id="modal-root" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/40 p-4"></div>
+
+<!-- ===================== 잠금 화면 ===================== -->
+<section id="lock-screen" class="min-h-screen flex items-center justify-center px-4">
+  <form id="lock-form" class="w-full max-w-sm text-center" autocomplete="off">
+    <div class="w-20 h-20 mx-auto rounded-full bg-primary-soft flex items-center justify-center mb-6">
+      <i class="fa-solid fa-lock text-3xl text-primary"></i>
+    </div>
+    <h1 class="text-2xl font-bold mb-3">시스템 잠금</h1>
+    <p id="pin-guide" class="text-slate-600 text-sm">PIN 번호를 입력해 주세요.</p>
+    <p id="pin-hint" class="text-primary text-sm mt-1 hidden">처음 사용합니다. 사용할 PIN(숫자 6~8자리)을 정해 주세요.</p>
+    <input id="pin-input" type="text" inputmode="numeric" maxlength="8" autocomplete="off"
+      class="pin-input mt-8 w-60 mx-auto block px-4 py-3 border-2 border-primary rounded-lg bg-slate-50 text-center text-2xl outline-none focus:ring-4 focus:ring-primary/20"
+      placeholder="••••••">
+    <input id="pin-input2" type="text" inputmode="numeric" maxlength="8" autocomplete="off"
+      class="pin-input mt-3 w-60 mx-auto hidden px-4 py-3 border-2 border-primary rounded-lg bg-slate-50 text-center text-2xl outline-none focus:ring-4 focus:ring-primary/20"
+      placeholder="한 번 더">
+    <button type="submit" id="lock-btn" class="btn-primary w-60 mt-4 py-3 text-base">잠금 해제</button>
+    <p id="lock-msg" class="text-sm text-red-500 mt-3 h-5"></p>
+    <p id="lock-status" class="text-xs text-slate-400 mt-4"></p>
+    <p class="text-xs text-slate-300 mt-6">v1.2.0 · 2026-12-17</p>
+  </form>
+</section>
+
+<!-- ===================== 메인 앱 ===================== -->
+<div id="app" class="hidden min-h-screen flex-col">
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2 min-w-0">
+        <i class="fa-solid fa-user-graduate text-primary text-xl"></i>
+        <span class="font-bold text-lg truncate">학생 상담 관리</span><span class="text-xs text-slate-400 hidden sm:inline">v1.2.0 · 2026-12-17</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div id="save-status" class="hidden md:flex items-center gap-1.5 text-xs"></div>
+        <button onclick="app.lock()" class="inline-flex items-center gap-2 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary-soft transition">
+          <i class="fa-solid fa-lock text-slate-600"></i> 화면 잠그기
+        </button>
+      </div>
+    </div>
+    <nav id="tabs" class="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto"></nav>
+  </header>
+  <main id="view" class="flex-1 max-w-6xl w-full mx-auto px-4 py-6"></main>
+</div>
+
+<script>
+'use strict';
+
+/* =========================================================
+   기본 상수
+   ========================================================= */
+const APP_KEY  = 'counsel_app_v2_data';    // 브라우저 저장소: 앱 데이터
+const CFG_KEY  = 'counsel_app_v2_config';  // 브라우저 저장소: 이 PC 전용 설정(시트 주소·토큰)
+const PREV_KEY = 'counsel_app_v2_prev';    // 데이터를 통째로 바꾸기 직전의 사본
+const APP_VERSION = '1.2.0', APP_DATE = '2026-12-17';
+const LOCK_KEY = 'counsel_app_v2_lock';  // 잠금 시도 횟수(새로고침해도 유지)
+const CATEGORIES = ['생활', '학업', '진로', '기타'];
+const CAT_STYLE = {
+  '생활': 'bg-green-50 text-green-700 border-green-200',
+  '학업': 'bg-blue-50 text-blue-700 border-blue-200',
+  '진로': 'bg-purple-50 text-purple-700 border-purple-200',
+  '기타': 'bg-slate-100 text-slate-600 border-slate-200'
+};
+const TABS = [
+  ['dashboard', 'fa-chart-line', '상담 기록 대시보드'],
+  ['plans', 'fa-calendar-check', '상담 계획'],
+  ['students', 'fa-users-gear', '학생 명단 설정'],
+  ['settings', 'fa-gear', '시스템 설정']
+];
+const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+/* =========================================================
+   유틸리티
+   ========================================================= */
+const $ = sel => document.querySelector(sel);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = p => p + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;   // 한국 시간 기준 날짜
+const todayStr = () => ymd(new Date());
+const parseYmd = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const daysBetween = (a, b) => Math.round((parseYmd(b) - parseYmd(a)) / 86400000);
+const toInt = v => { const n = parseInt(v, 10); return isNaN(n) ? 0 : n; };
+const numOr = v => { const n = parseInt(v, 10); return isNaN(n) ? 9999 : n; };
+const clone = o => JSON.parse(JSON.stringify(o));
+const firstOfMonth = d => new Date(d.getFullYear(), d.getMonth(), 1);
+function normDate(v) {
+  if (!v) return '';
+  const m = String(v).match(/(\d{4})[-./]\s*(\d{1,2})[-./]\s*(\d{1,2})/);
+  return m ? `${m[1]}-${pad(+m[2])}-${pad(+m[3])}` : '';
+}
+function fmtTime(ts) {
+  if (!ts) return '-';
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fmtDay(s, withYear) {
+  const d = parseYmd(s);
+  return `${withYear ? d.getFullYear() + '.' : ''}${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${DOW[d.getDay()]})`;
+}
+
+/* SHA-256 (PIN 저장용, 외부 의존 없음) */
+function sha256(str) {
+  const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+  const H = [], K = [];
+  const frac = x => ((x - Math.floor(x)) * 4294967296) | 0;
+  for (let n = 2, found = 0; found < 64; n++) {
+    let prime = true;
+    for (let i = 2; i * i <= n; i++) if (n % i === 0) { prime = false; break; }
+    if (prime) { if (found < 8) H[found] = frac(Math.pow(n, 1 / 2)); K[found] = frac(Math.pow(n, 1 / 3)); found++; }
+  }
+  const bytes = Array.from(new TextEncoder().encode(str));
+  const bitLen = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  const hi = Math.floor(bitLen / 4294967296);
+  for (let i = 3; i >= 0; i--) bytes.push((hi >>> (i * 8)) & 255);
+  for (let i = 3; i >= 0; i--) bytes.push((bitLen >>> (i * 8)) & 255);
+  for (let off = 0; off < bytes.length; off += 64) {
+    const w = new Array(64);
+    for (let i = 0; i < 16; i++) w[i] = (bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3];
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+    }
+    H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+    H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+  }
+  return H.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+}
+const hashPin = pin => sha256('counsel-app-v2:' + pin);
+const verifyPin = (pin, hash) => !!hash && hashPin(pin) === hash;   // 초기 PIN 없음: PIN이 없으면 첫 사용 설정
+/* 새 PIN 규칙: 숫자 6~8자리, 같은 숫자 반복·연속 숫자·흔한 번호 금지 */
+function pinProblem(p) {
+  if (!/^\d{6,8}$/.test(p)) return 'PIN은 숫자 6~8자리로 입력해 주세요.';
+  if (/^(\d)\1+$/.test(p)) return '같은 숫자만 반복하는 PIN은 쓸 수 없습니다.';
+  const d = [...p].map(Number);
+  if (d.every((x, i) => i === 0 || x - d[i - 1] === 1) || d.every((x, i) => i === 0 || d[i - 1] - x === 1)) return '연속된 숫자 PIN은 쓸 수 없습니다.';
+  if (['123123', '121212', '112233', '654321', '123321', '159753', '147258', '000000', '1234567', '12345678', '01234567', '87654321'].includes(p)) return '너무 흔한 PIN은 쓸 수 없습니다.';
+  return '';
+}
+function loadLock() { try { return JSON.parse(localStorage.getItem(LOCK_KEY)) || { fails: 0, until: 0, level: 0 }; } catch (_) { return { fails: 0, until: 0, level: 0 }; } }
+function saveLock(o) { try { localStorage.setItem(LOCK_KEY, JSON.stringify(o)); } catch (_) {} }
+
+function toast(msg, type = 'success') {
+  const tone = { success: 'bg-slate-800', error: 'bg-red-600', info: 'bg-primary', warn: 'bg-amber-600' }[type] || 'bg-slate-800';
+  const icon = { success: 'fa-circle-check', error: 'fa-circle-exclamation', info: 'fa-circle-info', warn: 'fa-triangle-exclamation' }[type];
+  const el = document.createElement('div');
+  el.className = `fade-in pointer-events-auto flex items-start gap-2 max-w-sm px-4 py-3 rounded-lg shadow-lg text-white text-sm ${tone}`;
+  el.innerHTML = `<i class="fa-solid ${icon} mt-0.5"></i><span>${esc(msg)}</span>`;
+  $('#toast-root').appendChild(el);
+  setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, type === 'error' ? 5000 : 3000);
+}
+
+/* =========================================================
+   데이터 구조 & 변환 (이전 버전 백업도 읽을 수 있게)
+   ========================================================= */
+function defaultData() {
+  return { schema: 2, updatedAt: 0, pinHash: '', pinIsDefault: true, students: [], records: [], plans: [], settings: { autoLockMin: 10 } };
+}
+
+function normalizeData(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  if (raw.payload && typeof raw.payload === 'object') raw = raw.payload;
+  if (raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data)) raw = raw.data;
+  if (!Array.isArray(raw.students) && !Array.isArray(raw.records)) return null;
+
+  const out = defaultData();
+  out.updatedAt = Number(raw.updatedAt) || 0;
+  out.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : '';
+  out.pinIsDefault = out.pinHash ? !!raw.pinIsDefault : true;
+  if (raw.settings && typeof raw.settings === 'object') out.settings = { ...out.settings, ...raw.settings };
+
+  const used = new Set();
+  const idMap = new Map();
+  const safeId = (v, p) => {
+    let s = String(v ?? '').trim();
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(s) || used.has(s)) s = uid(p);
+    used.add(s);
+    return s;
+  };
+  const pick = (o, ...keys) => { for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== '') return o[k]; return ''; };
+
+  for (const s of raw.students || []) {
+    if (!s || typeof s !== 'object') continue;
+    const name = String(pick(s, 'name', '이름')).trim();
+    if (!name) continue;
+    const oldId = String(pick(s, 'id'));
+    const id = safeId(oldId, 's');
+    if (oldId) idMap.set(oldId, id);
+    let cls = String(pick(s, 'cls', 'class', '반')).trim();
+    if (!cls && s.grade) { const m = String(s.grade).match(/(\d+)\s*반/); cls = m ? m[1] : String(s.grade); }
+    cls = cls.replace(/\s*반$/, '');
+    out.students.push({
+      id, cls, number: toInt(pick(s, 'number', '번호')), name,
+      role: String(pick(s, 'role', '비고', 'note')).trim(),
+      memo: String(pick(s, 'memo', 'notes', '메모', '특이사항')).trim()
+    });
+  }
+  const nameById = new Map(out.students.map(s => [s.id, s.name]));
+
+  for (const r of raw.records || []) {
+    if (!r || typeof r !== 'object') continue;
+    const date = normDate(pick(r, 'date', '날짜'));
+    if (!date) continue;
+    const sid0 = String(pick(r, 'studentId', '학생id'));
+    const studentId = idMap.get(sid0) || sid0;
+    out.records.push({
+      id: safeId(pick(r, 'id'), 'r'),
+      studentId,
+      studentName: String(pick(r, 'studentName') || nameById.get(studentId) || ''),
+      date,
+      category: String(pick(r, 'category', '분야') || '기타'),
+      content: String(pick(r, 'content', '상담 내용', '내용')),
+      createdAt: Number(r.createdAt) || 0,
+      updatedAt: Number(r.updatedAt) || 0
+    });
+  }
+
+  for (const p of raw.plans || []) {
+    if (!p || typeof p !== 'object') continue;
+    let start = normDate(p.startDate), end = normDate(p.endDate);
+    if ((!start || !end) && p.month) {
+      const [y, m] = String(p.month).split('-').map(Number);
+      if (y && m) { start = `${y}-${pad(m)}-01`; end = ymd(new Date(y, m, 0)); }
+    }
+    if (!start || !end) continue;
+    let ids = p.targetIds;
+    if (typeof ids === 'string') { try { ids = JSON.parse(ids); } catch (e) { ids = ids.split(','); } }
+    ids = Array.isArray(ids) ? ids.map(x => String(x).trim()).filter(Boolean).map(x => idMap.get(x) || x) : [];
+    const mode = p.targetMode === 'select' && ids.length ? 'select' : 'all';
+    out.plans.push({
+      id: safeId(p.id, 'p'),
+      title: String(p.title || '상담 계획'),
+      startDate: start, endDate: end,
+      targetMode: mode,
+      targetIds: mode === 'select' ? ids : [],
+      targetCount: toInt(p.targetCount ?? p.target),
+      memo: String(p.memo || '')
+    });
+  }
+  return out;
+}
+
+/* =========================================================
+   ① 브라우저 저장소 (기본 저장소)
+   ========================================================= */
+const store = {
+  data: defaultData(),
+  config: { gasUrl: '', gasToken: '', gasBase: 0, lastGasSync: 0, lastFileSave: 0, lastTab: 'dashboard' },
+
+  loadLocal() {
+    try {
+      const raw = localStorage.getItem(APP_KEY);
+      if (raw) {
+        const nd = normalizeData(JSON.parse(raw));
+        if (nd) this.data = nd;
+        else localStorage.setItem(APP_KEY + '_corrupt', raw);
+      }
+    } catch (e) {
+      console.error(e);
+      try { localStorage.setItem(APP_KEY + '_corrupt', localStorage.getItem(APP_KEY) || ''); } catch (_) {}
+    }
+    try { this.config = { ...this.config, ...JSON.parse(localStorage.getItem(CFG_KEY) || '{}') }; } catch (e) {}
+  },
+  saveLocal() {
+    try { localStorage.setItem(APP_KEY, JSON.stringify(this.data)); return true; }
+    catch (e) { console.error(e); toast('브라우저 저장소에 저장하지 못했습니다. JSON 백업을 받아 두세요.', 'error'); return false; }
+  },
+  saveConfig() {
+    try { localStorage.setItem(CFG_KEY, JSON.stringify(this.config)); } catch (e) {}
+  },
+  savePrev(label) {
+    try { localStorage.setItem(PREV_KEY, JSON.stringify({ savedAt: Date.now(), label, data: this.data })); } catch (e) {}
+  },
+  getPrev() {
+    try { const p = JSON.parse(localStorage.getItem(PREV_KEY) || 'null'); return p && p.data ? p : null; } catch (e) { return null; }
+  }
+};
+
+/** 데이터를 바꾼 뒤에는 항상 이 함수를 부른다: 세 저장소에 차례로 저장 */
+function commit() {
+  // 아무것도 입력하지 않은 새 PC(수정 시각 0)는 시각을 올리지 않고 이 PC에만 저장한다.
+  // 시각을 올리면 빈 데이터가 시트·파일의 기록보다 '최신'으로 판단되어 덮어쓸 수 있다.
+  const empty = !store.data.students.length && !store.data.records.length && !store.data.plans.length;
+  if (empty && !store.data.updatedAt) { store.saveLocal(); app.updateStatus(); return; }
+  store.data.updatedAt = Date.now();
+  store.saveLocal();
+  fileSync.schedule();
+  gas.schedule();
+  app.updateStatus();
+}
+
+/** 다른 저장소(파일·시트·백업)의 데이터로 통째로 바꿀 때 */
+function adoptData(nd, source) {
+  store.savePrev(source + '에서 불러오기 전');
+  store.data = nd;
+  store.saveLocal();
+  if (source !== 'PC 저장 파일') fileSync.schedule();
+  app.refreshLockHint();
+  if (app.unlocked) app.render();
+  app.updateStatus();
+}
+
+/* =========================================================
+   ② PC 저장 파일 (File System Access API, 크롬·엣지)
+   ========================================================= */
+const idb = {
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('counsel-app-v2', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async get(k) { const db = await this.open(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); },
+  async set(k, v) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); },
+  async del(k) { const db = await this.open(); return new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); }); }
+};
+
+const fileSync = {
+  supported: typeof window.showSaveFilePicker === 'function',
+  handle: null,
+  perm: 'none',      // none | granted | prompt
+  timer: null,
+
+  async init() {
+    if (!this.supported) return;
+    try { this.handle = await idb.get('dataFile'); } catch (e) { this.handle = null; }
+    if (!this.handle) return;
+    try {
+      const p = await this.handle.queryPermission({ mode: 'readwrite' });
+      this.perm = p === 'granted' ? 'granted' : 'prompt';
+      if (this.perm === 'granted') await this.readAndMerge(false);
+    } catch (e) { this.perm = 'prompt'; }
+  },
+
+  /** 사용자가 버튼을 누른 순간에만 권한 요청이 가능하다 (잠금 해제 버튼 포함) */
+  async requestIfNeeded() {
+    if (!this.handle || this.perm === 'granted') return;
+    try {
+      const p = await this.handle.requestPermission({ mode: 'readwrite' });
+      this.perm = p === 'granted' ? 'granted' : 'prompt';
+      if (this.perm === 'granted') { await this.readAndMerge(false); toast('PC 저장 파일과 다시 연결되었습니다.'); }
+    } catch (e) { console.warn(e); }
+    app.updateStatus();
+  },
+
+  async readAndMerge(ask) {
+    try {
+      const text = await (await this.handle.getFile()).text();
+      if (!text.trim()) { await this.writeNow(); return; }
+      const fd = normalizeData(JSON.parse(text));
+      if (!fd) { toast('PC 저장 파일의 형식을 읽을 수 없습니다.', 'error'); return; }
+      const cur = store.data;
+      if (fd.updatedAt === cur.updatedAt) return;
+      if (ask) {
+        const useFile = confirm(
+          `선택한 파일과 현재 앱의 데이터가 다릅니다.\n\n` +
+          `· 파일: ${fmtTime(fd.updatedAt)} 수정 (학생 ${fd.students.length}명, 기록 ${fd.records.length}건)\n` +
+          `· 현재 앱: ${fmtTime(cur.updatedAt)} 수정 (학생 ${cur.students.length}명, 기록 ${cur.records.length}건)\n\n` +
+          `[확인] 파일 데이터를 불러오기\n[취소] 현재 앱 데이터로 파일 덮어쓰기`);
+        if (useFile) { if (!fd.pinHash) { fd.pinHash = cur.pinHash; fd.pinIsDefault = cur.pinIsDefault; } fd.updatedAt = Date.now(); adoptData(fd, 'PC 저장 파일'); commit(); }
+        else await this.writeNow();
+        return;
+      }
+      if (fd.updatedAt > cur.updatedAt) { adoptData(fd, 'PC 저장 파일'); gas.schedule(); }
+      else await this.writeNow();
+    } catch (e) { console.error(e); toast('PC 저장 파일을 읽지 못했습니다.', 'error'); }
+  },
+
+  schedule() {
+    if (!this.handle || this.perm !== 'granted') return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.writeNow(), 800);
+  },
+
+  async writeNow() {
+    if (!this.handle || this.perm !== 'granted') return false;
+    try {
+      const w = await this.handle.createWritable();
+      await w.write(JSON.stringify(store.data, null, 2));
+      await w.close();
+      store.config.lastFileSave = Date.now();
+      store.saveConfig();
+      app.updateStatus();
+      return true;
+    } catch (e) {
+      console.error(e);
+      this.perm = 'prompt';
+      app.updateStatus();
+      toast('PC 저장 파일에 쓰지 못했습니다. 상단의 "PC 파일 허용 필요"를 눌러 주세요.', 'error');
+      return false;
+    }
+  },
+
+  async create() {
+    try {
+      const h = await window.showSaveFilePicker({
+        suggestedName: '학생상담_데이터.json',
+        types: [{ description: '상담 데이터 (JSON)', accept: { 'application/json': ['.json'] } }]
+      });
+      this.handle = h; this.perm = 'granted';
+      await idb.set('dataFile', h);
+      await this.writeNow();
+      toast(`"${h.name}" 파일에 자동 저장을 시작합니다.`);
+      app.render();
+    } catch (e) { if (e.name !== 'AbortError') toast('파일을 만들지 못했습니다: ' + e.message, 'error'); }
+  },
+
+  async open() {
+    try {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: '상담 데이터 (JSON)', accept: { 'application/json': ['.json'] } }] });
+      const p = await h.requestPermission({ mode: 'readwrite' });
+      if (p !== 'granted') { toast('파일 쓰기 권한이 없어 연결하지 못했습니다.', 'error'); return; }
+      this.handle = h; this.perm = 'granted';
+      await idb.set('dataFile', h);
+      await this.readAndMerge(true);
+      toast(`"${h.name}" 파일과 연결했습니다.`);
+      app.render();
+    } catch (e) { if (e.name !== 'AbortError') toast('파일을 열지 못했습니다: ' + e.message, 'error'); }
+  },
+
+  async disconnect() {
+    if (!confirm('PC 저장 파일 자동 저장을 끌까요? (파일 자체는 지워지지 않습니다)')) return;
+    this.handle = null; this.perm = 'none';
+    try { await idb.del('dataFile'); } catch (e) {}
+    app.render();
+  }
+};
+
+/* =========================================================
+   ③ 구글 스프레드시트 (Apps Script 웹 앱)
+   ========================================================= */
+const gas = {
+  ready: false,            // 시작 후 시트와 한 번 맞춰 봤는지 (맞추기 전에는 절대 덮어쓰지 않음)
+  state: 'off',            // off | pending | syncing | ok | error | offline | conflict
+  lastError: '',
+  pendingConflict: false,
+  busy: false, again: false, timer: null,
+
+  enabled() { return !!(store.config.gasUrl && store.config.gasToken); },
+  setState(s, err) { this.state = s; this.lastError = err || ''; app.updateStatus(); },
+
+  async call(action, extra = {}) {
+    const res = await fetch(store.config.gasUrl, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action, token: store.config.gasToken, ...extra })
+    });
+    const text = await res.text();
+    let json;
+    try { json = JSON.parse(text); }
+    catch (e) { throw new Error('응답을 읽을 수 없습니다. 웹 앱 배포의 액세스 권한이 "모든 사용자"인지 확인해 주세요.'); }
+    if (json.status === 'error') throw new Error(json.message || '서버 오류');
+    return json;
+  },
+
+  /** 시트에서 불러와 이 PC 데이터와 비교 */
+  async pull({ interactive = false } = {}) {
+    if (!this.enabled()) return false;
+    this.setState('syncing');
+    try {
+      const r = await this.call('load');
+      const remoteVer = Number(r.version) || 0;
+      const remote = r.data ? normalizeData(r.data) : null;
+      const base = Number(store.config.gasBase) || 0;
+      const local = store.data;
+
+      if (!remote || !remoteVer) {                  // 시트가 비어 있음 → 이 PC 데이터를 올린다
+        this.ready = true;
+        return await this.push(true);
+      }
+      if (remoteVer === base) {                     // 시트는 그대로, 이 PC만 바뀌었을 수 있음
+        this.ready = true;
+        if (local.updatedAt > base) return await this.push();
+        this.markSynced(base);
+        return true;
+      }
+      const localChanged = local.updatedAt > base;
+      if (!localChanged) {                          // 다른 PC에서 바뀐 것 → 시트 데이터 받기
+        adoptData(remote, '구글 시트');
+        this.ready = true;
+        this.markSynced(remoteVer);
+        if (base) toast('구글 시트의 최신 데이터를 불러왔습니다.', 'info');
+        return true;
+      }
+      // 양쪽이 모두 바뀜 → 사용자에게 묻는다
+      if (!interactive) { this.pendingConflict = true; this.setState('conflict'); return false; }
+      this.pendingConflict = false;
+      const useRemote = confirm(
+        `구글 시트와 이 PC의 데이터가 서로 다르게 수정되었습니다.\n\n` +
+        `· 구글 시트: ${fmtTime(remoteVer)} 수정 (학생 ${remote.students.length}명, 기록 ${remote.records.length}건)\n` +
+        `· 이 PC: ${fmtTime(local.updatedAt)} 수정 (학생 ${local.students.length}명, 기록 ${local.records.length}건)\n\n` +
+        `[확인] 구글 시트 데이터로 바꾸기\n[취소] 이 PC 데이터로 시트 덮어쓰기\n\n` +
+        `※ 어느 쪽을 골라도 다른 쪽 데이터는 백업으로 남습니다.`);
+      if (useRemote) {
+        adoptData(remote, '구글 시트');
+        this.ready = true;
+        this.markSynced(remoteVer);
+        return true;
+      }
+      this.ready = true;
+      return await this.push(true);
+    } catch (e) {
+      console.error(e);
+      this.setState(navigator.onLine ? 'error' : 'offline', e.message);
+      return false;
+    }
+  },
+
+  schedule() {
+    if (!this.enabled()) return;
+    clearTimeout(this.timer);
+    if (this.state !== 'syncing') this.setState('pending');
+    this.timer = setTimeout(() => this.push(), 2500);
+  },
+
+  async push(force = false) {
+    if (!this.enabled()) return false;
+    if (!this.ready && !force) return this.pull({ interactive: app.unlocked });
+    if (this.busy) { this.again = true; return false; }
+    this.busy = true;
+    this.setState('syncing');
+    const payload = clone(store.data);
+    try {
+      const r = await this.call('save', { payload, baseVersion: Number(store.config.gasBase) || 0, force });
+      if (r.status === 'conflict') {
+        this.ready = false;
+        this.busy = false;
+        return await this.pull({ interactive: app.unlocked });
+      }
+      this.markSynced(Number(r.version) || payload.updatedAt);
+      return true;
+    } catch (e) {
+      console.error(e);
+      this.setState(navigator.onLine ? 'error' : 'offline', e.message);
+      return false;
+    } finally {
+      this.busy = false;
+      if (this.again) { this.again = false; setTimeout(() => this.push(), 300); }
+    }
+  },
+
+  markSynced(version) {
+    store.config.gasBase = version;
+    store.config.lastGasSync = Date.now();
+    store.saveConfig();
+    this.setState('ok');
+  }
+};
+
+/* =========================================================
+   화면
+   ========================================================= */
+const stuById = id => store.data.students.find(s => s.id === id);
+const clsLabel = s => s.cls ? `${s.cls}반` : '';
+const stuLabel = s => [clsLabel(s), s.number ? `${s.number}번` : '', s.name].filter(Boolean).join(' ');
+function cmpStudent(a, b) {
+  return (numOr(a.cls) - numOr(b.cls)) || String(a.cls).localeCompare(String(b.cls)) ||
+    ((a.number || 999) - (b.number || 999)) || a.name.localeCompare(b.name, 'ko');
+}
+const sortedStudents = () => [...store.data.students].sort(cmpStudent);
+function recordName(r) {
+  const s = stuById(r.studentId);
+  return s ? s.name : (r.studentName ? r.studentName + ' (삭제됨)' : '(삭제된 학생)');
+}
+function lastCounselMap() {
+  const m = new Map();
+  for (const r of store.data.records) if (!m.has(r.studentId) || m.get(r.studentId) < r.date) m.set(r.studentId, r.date);
+  return m;
+}
+function roleBadge(role) {
+  if (!role) return '';
+  const strong = /반장|회장/.test(role);
+  return `<span class="badge ${strong ? 'bg-red-50 text-red-600 border-red-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">${esc(role)}</span>`;
+}
+const catBadge = c => `<span class="badge ${CAT_STYLE[c] || CAT_STYLE['기타']}">${esc(c)}</span>`;
+function weekRange(offset) {
+  const d = new Date();
+  const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + offset * 7);
+  const fri = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 4);
+  return [ymd(mon), ymd(fri)];
+}
+
+const app = {
+  unlocked: false,
+  fails: 0,
+  lockUntil: 0,
+  lastActive: Date.now(),
+  charts: {},
+  ui: {
+    tab: 'dashboard',
+    month: firstOfMonth(new Date()),
+    rec: { q: '', cat: '', sort: 'date_desc' },
+    stuSort: { key: 'cls', dir: 1 },
+    missingDays: 60,
+    planGoalTouched: false
+  },
+
+  /* ---------- 시작 ---------- */
+  async boot() {
+    store.loadLocal();
+    if (TABS.some(t => t[0] === store.config.lastTab)) this.ui.tab = store.config.lastTab;
+    $('#lock-form').addEventListener('submit', e => this.unlock(e));
+    $('#pin-input').addEventListener('input', e => {
+      e.target.value = e.target.value.replace(/\D/g, '').slice(0, 8);
+    });
+    $('#pin-input2').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 8); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal-root').classList.contains('hidden')) this.closeModal(); });
+    ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { this.lastActive = Date.now(); }, { passive: true }));
+    setInterval(() => this.checkAutoLock(), 20000);
+    window.addEventListener('online', () => { if (gas.enabled() && gas.state !== 'ok') gas.push(); });
+    // 같은 PC에서 창을 두 개 띄운 경우: 다른 창의 저장 내용을 따라간다
+    window.addEventListener('storage', e => {
+      if (e.key !== APP_KEY || !e.newValue) return;
+      try {
+        const nd = normalizeData(JSON.parse(e.newValue));
+        if (nd && nd.updatedAt > store.data.updatedAt) { store.data = nd; this.refreshLockHint(); if (this.unlocked) this.render(); }
+      } catch (_) {}
+    });
+
+    this.refreshLockHint();
+    $('#pin-input').focus();
+    await fileSync.init();
+    this.refreshLockHint();
+    if (gas.enabled()) gas.pull({ interactive: false }).then(() => this.refreshLockHint());
+  },
+
+  refreshLockHint() {
+    const setup = !store.data.pinHash;   // PIN이 아직 없으면 첫 사용 설정 화면
+    $('#pin-hint').classList.toggle('hidden', !setup);
+    $('#pin-input2').classList.toggle('hidden', !setup);
+    $('#pin-guide').classList.toggle('hidden', setup);
+    $('#lock-btn').textContent = setup ? 'PIN 정하고 시작' : '잠금 해제';
+    $('#pin-input').placeholder = setup ? '새 PIN (숫자 6~8자리)' : '••••••';
+  },
+
+  /* ---------- 잠금 ---------- */
+  async unlock(e) {
+    e.preventDefault();
+    const input = $('#pin-input');
+    const msg = $('#lock-msg');
+    const lk = loadLock();
+    if (Date.now() < lk.until) {
+      msg.textContent = `잠시 후 다시 시도하세요 (${Math.ceil((lk.until - Date.now()) / 1000)}초)`;
+      return;
+    }
+    if (!store.data.pinHash) {   // 첫 사용: PIN 정하기 (초기 PIN은 없음)
+      const p1 = input.value, p2 = $('#pin-input2').value;
+      const bad = pinProblem(p1) || (p1 !== p2 ? '두 번 입력한 PIN이 다릅니다.' : '');
+      if (bad) { msg.textContent = bad; return; }
+      store.data.pinHash = hashPin(p1);
+      store.data.pinIsDefault = false;
+      commit();
+      $('#pin-input2').value = '';
+      toast('PIN을 정했습니다. 잊으면 복구할 수 없으니 기억해 두세요.');
+    } else if (!verifyPin(input.value, store.data.pinHash)) {
+      input.value = '';
+      input.classList.remove('shake'); void input.offsetWidth; input.classList.add('shake');
+      lk.fails++;
+      if (lk.fails >= 5) {   // 5회 실패마다 대기 시간이 30초 → 2분 → 10분 → 30분으로 늘어남(새로고침해도 유지)
+        const wait = [30, 120, 600, 1800][Math.min(lk.level, 3)];
+        lk.level++; lk.fails = 0; lk.until = Date.now() + wait * 1000;
+        msg.textContent = `5회 틀렸습니다. ${wait >= 60 ? Math.round(wait / 60) + '분' : wait + '초'} 후 다시 시도하세요.`;
+      } else msg.textContent = `PIN 번호가 일치하지 않습니다. (${lk.fails}/5)`;
+      saveLock(lk);
+      return;
+    }
+    const pinLen = input.value.length;
+    saveLock({ fails: 0, until: 0, level: 0 });
+    msg.textContent = '';
+    input.value = '';
+    this.unlocked = true;
+    this.lastActive = Date.now();
+    $('#lock-screen').classList.add('hidden');
+    $('#app').classList.remove('hidden');
+    $('#app').classList.add('flex');
+    this.render();
+    if (pinLen < 6) toast('현재 PIN이 4자리입니다. 시스템 설정에서 6자리 이상으로 바꿔 주세요.', 'error');
+    // 잠금 해제 클릭을 이용해 PC 파일 권한을 다시 요청 (브라우저는 클릭 순간에만 허용)
+    fileSync.requestIfNeeded();
+    if (gas.enabled() && (gas.pendingConflict || !gas.ready)) gas.pull({ interactive: true });
+  },
+
+  lock() {
+    this.unlocked = false;
+    this.closeModal();
+    this.destroyCharts();
+    $('#view').innerHTML = '';
+    $('#app').classList.add('hidden');
+    $('#app').classList.remove('flex');
+    $('#lock-screen').classList.remove('hidden');
+    this.refreshLockHint();
+    $('#pin-input').focus();
+  },
+
+  checkAutoLock() {
+    const min = Number(store.data.settings.autoLockMin) || 0;
+    if (this.unlocked && min > 0 && Date.now() - this.lastActive > min * 60000) {
+      this.lock();
+      $('#lock-msg').textContent = '';
+      $('#lock-status').textContent = `${min}분 동안 사용하지 않아 자동으로 잠겼습니다.`;
+    }
+  },
+
+  /* ---------- 상단 저장 상태 ---------- */
+  updateStatus() {
+    const el = $('#save-status');
+    if (!el) return;
+    const tones = {
+      ok: 'bg-green-50 text-green-700 border-green-200',
+      warn: 'bg-amber-50 text-amber-700 border-amber-200',
+      err: 'bg-red-50 text-red-600 border-red-200',
+      off: 'bg-slate-50 text-slate-500 border-slate-200',
+      busy: 'bg-blue-50 text-primary border-blue-200'
+    };
+    const pill = (icon, text, tone, title, onclick) =>
+      `<${onclick ? 'button' : 'span'} ${onclick ? `onclick="${onclick}"` : ''} title="${esc(title || '')}" class="inline-flex items-center gap-1 px-2 py-1 rounded-full border ${tones[tone]} ${onclick ? 'hover:brightness-95' : ''}"><i class="fa-solid ${icon}"></i>${esc(text)}</${onclick ? 'button' : 'span'}>`;
+    let html = pill('fa-laptop', '이 PC 저장됨', 'ok', '브라우저 저장소에 자동 저장됩니다.');
+    if (fileSync.handle) {
+      if (fileSync.perm === 'granted') html += pill('fa-file-circle-check', 'PC 파일', 'ok', `${fileSync.handle.name} · 마지막 저장 ${fmtTime(store.config.lastFileSave)}`);
+      else html += pill('fa-file-circle-exclamation', 'PC 파일 허용 필요', 'warn', '눌러서 파일 저장 권한을 허용하세요.', 'fileSync.requestIfNeeded()');
+    }
+    if (gas.enabled()) {
+      const map = {
+        off: ['fa-cloud', '시트', 'off'],
+        pending: ['fa-cloud-arrow-up', '시트 저장 대기', 'busy'],
+        syncing: ['fa-rotate fa-spin', '시트 동기화 중', 'busy'],
+        ok: ['fa-cloud', `시트 ${fmtTime(store.config.lastGasSync).split(' ')[1] || ''}`, 'ok'],
+        error: ['fa-cloud-bolt', '시트 오류', 'err'],
+        offline: ['fa-plane', '오프라인', 'warn'],
+        conflict: ['fa-code-compare', '시트 확인 필요', 'warn']
+      };
+      const [icon, text, tone] = map[gas.state] || map.off;
+      const title = gas.state === 'error' ? `오류: ${gas.lastError} (눌러서 다시 시도)` : gas.state === 'ok' ? `마지막 동기화 ${fmtTime(store.config.lastGasSync)}` : '눌러서 지금 동기화';
+      html += pill(icon, text, tone, title, gas.state === 'conflict' ? 'gas.pull({interactive:true})' : 'gas.push()');
+    }
+    el.innerHTML = html;
+  },
+
+  /* ---------- 탭 ---------- */
+  switchTab(tab) {
+    this.ui.tab = tab;
+    store.config.lastTab = tab;
+    store.saveConfig();
+    this.render();
+    window.scrollTo(0, 0);
+  },
+
+  render() {
+    if (!this.unlocked) return;
+    $('#tabs').innerHTML = TABS.map(([id, icon, label]) => `
+      <button onclick="app.switchTab('${id}')" class="flex items-center gap-2 px-4 py-3 text-sm font-semibold whitespace-nowrap border-b-2 transition ${this.ui.tab === id ? 'border-primary text-primary' : 'border-transparent text-slate-500 hover:text-slate-800'}">
+        <i class="fa-solid ${icon}"></i>${label}
+      </button>`).join('');
+    this.destroyCharts();
+    const v = $('#view');
+    if (this.ui.tab === 'dashboard') this.renderDashboard(v);
+    else if (this.ui.tab === 'plans') this.renderPlans(v);
+    else if (this.ui.tab === 'students') this.renderStudents(v);
+    else this.renderSettings(v);
+    this.updateStatus();
+  },
+
+  destroyCharts() {
+    Object.values(this.charts).forEach(c => { try { c.destroy(); } catch (e) {} });
+    this.charts = {};
+  },
+
+  /* =======================================================
+     탭 1. 상담 기록 대시보드
+     ======================================================= */
+  renderDashboard(v) {
+    const d = store.data;
+    const ym = todayStr().slice(0, 7);
+    const counseled = new Set(d.records.map(r => r.studentId));
+    const zero = d.students.filter(s => !counseled.has(s.id)).length;
+    const stat = (icon, label, value, tone) => `
+      <div class="card flex items-center gap-4">
+        <div class="w-11 h-11 rounded-full flex items-center justify-center ${tone}"><i class="fa-solid ${icon}"></i></div>
+        <div><div class="text-xs text-slate-500">${label}</div><div class="text-xl font-bold">${value}</div></div>
+      </div>`;
+    const active = d.plans.filter(p => this.planStatus(p) === 'active');
+    const barH = Math.max(240, d.students.length * 28 + 40);
+
+    v.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          ${stat('fa-users', '등록 학생', `${d.students.length}명`, 'bg-primary-soft text-primary')}
+          ${stat('fa-calendar-day', '이번 달 상담', `${d.records.filter(r => r.date.startsWith(ym)).length}건`, 'bg-green-50 text-green-600')}
+          ${stat('fa-folder-open', '누적 상담', `${d.records.length}건`, 'bg-purple-50 text-purple-600')}
+          ${stat('fa-user-clock', '상담 기록 없는 학생', `${zero}명`, zero ? 'bg-orange-50 text-orange-600' : 'bg-slate-100 text-slate-500')}
+        </div>
+
+        ${active.length ? `
+        <div class="card">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="card-title"><i class="fa-solid fa-calendar-check text-primary"></i>진행 중인 상담 계획</h3>
+            <button class="text-sm text-primary font-semibold hover:underline" onclick="app.switchTab('plans')">자세히 보기</button>
+          </div>
+          <div class="space-y-3">
+            ${active.map(p => { const st = this.planStats(p); return `
+              <div>
+                <div class="flex justify-between text-sm mb-1"><span class="font-semibold">${esc(p.title)} <span class="text-xs text-slate-400 font-normal">${fmtDay(p.startDate)} ~ ${fmtDay(p.endDate)}</span></span><span>${st.done.length}/${st.goal}명 · <b>${st.pct}%</b></span></div>
+                <div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${st.pct >= 100 ? 'bg-green-500' : 'bg-primary'}" style="width:${st.pct}%"></div></div>
+              </div>`; }).join('')}
+          </div>
+        </div>` : ''}
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="card">
+            <h3 class="card-title mb-4">학생별 상담 횟수</h3>
+            ${d.students.length ? `<div class="h-72 overflow-y-auto pr-1"><div style="height:${barH}px"><canvas id="chart-students"></canvas></div></div>` : `<div class="h-72 flex items-center justify-center text-sm text-slate-400">학생 명단을 먼저 등록해 주세요.</div>`}
+          </div>
+          <div class="card">
+            <h3 class="card-title mb-4">월별 상담 건수</h3>
+            <div class="h-72"><canvas id="chart-monthly"></canvas></div>
+          </div>
+        </div>
+
+        <div class="card" id="calendar-card">${this.calendarHTML()}</div>
+
+        <div class="card">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h3 class="card-title">상담 기록<span id="rec-count" class="text-sm font-normal text-slate-500"></span></h3>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="relative"><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input id="rec-q" class="input pl-8 w-44" placeholder="이름·내용 검색" value="${esc(this.ui.rec.q)}" oninput="app.ui.rec.q=this.value; app.renderRecordRows()"></div>
+              <select class="input w-auto" onchange="app.ui.rec.cat=this.value; app.renderRecordRows()">
+                <option value="">전체 분야</option>
+                ${CATEGORIES.map(c => `<option ${this.ui.rec.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
+              <select class="input w-auto" onchange="app.ui.rec.sort=this.value; app.renderRecordRows()">
+                ${[['date_desc', '최신 날짜순'], ['date_asc', '오래된 날짜순'], ['name', '반·번호순'], ['category', '분야별']].map(([k, l]) => `<option value="${k}" ${this.ui.rec.sort === k ? 'selected' : ''}>${l}</option>`).join('')}
+              </select>
+              <button class="btn-primary" onclick="app.openRecordModal()"><i class="fa-solid fa-plus"></i>상담 기록 추가</button>
+            </div>
+          </div>
+          <div class="border border-slate-200 rounded-lg overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-50 border-b border-slate-200"><tr>
+                <th class="th w-32">날짜</th><th class="th w-28">학생</th><th class="th w-20">분야</th><th class="th">상담 내용</th><th class="th w-20 text-right">관리</th>
+              </tr></thead>
+              <tbody id="rec-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>`;
+    this.renderRecordRows();
+    this.drawCharts();
+  },
+
+  renderRecordRows() {
+    const tb = $('#rec-tbody');
+    if (!tb) return;
+    const { q, cat, sort } = this.ui.rec;
+    let list = store.data.records.map(r => ({ r, s: stuById(r.studentId) }));
+    if (cat) list = list.filter(x => x.r.category === cat);
+    if (q.trim()) {
+      const k = q.trim().toLowerCase();
+      list = list.filter(x => (recordName(x.r) + ' ' + x.r.content).toLowerCase().includes(k));
+    }
+    const byDate = (a, b) => a.r.date.localeCompare(b.r.date) || (a.r.createdAt - b.r.createdAt);
+    if (sort === 'date_desc') list.sort((a, b) => byDate(b, a));
+    else if (sort === 'date_asc') list.sort(byDate);
+    else if (sort === 'name') list.sort((a, b) => (a.s && b.s ? cmpStudent(a.s, b.s) : a.s ? -1 : b.s ? 1 : 0) || byDate(b, a));
+    else if (sort === 'category') list.sort((a, b) => a.r.category.localeCompare(b.r.category, 'ko') || byDate(b, a));
+    $('#rec-count').textContent = `(${list.length}건)`;
+    if (!list.length) {
+      tb.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">${store.data.records.length ? '조건에 맞는 기록이 없습니다.' : '아직 상담 기록이 없습니다. 달력의 날짜나 [상담 기록 추가]를 눌러 기록해 보세요.'}</td></tr>`;
+      return;
+    }
+    tb.innerHTML = list.map(({ r, s }) => `
+      <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+        <td class="td text-slate-500 whitespace-nowrap">${fmtDay(r.date, true)}</td>
+        <td class="td whitespace-nowrap">
+          ${s ? `<button class="font-semibold text-slate-800 hover:text-primary" onclick="app.openStudentHistory('${s.id}')">${esc(s.name)}</button><div class="text-xs text-slate-400">${esc(clsLabel(s))} ${s.number ? s.number + '번' : ''}</div>` : `<span class="text-slate-400">${esc(recordName(r))}</span>`}
+        </td>
+        <td class="td">${catBadge(r.category)}</td>
+        <td class="td"><div class="line-clamp-3 whitespace-pre-line text-slate-700">${esc(r.content)}</div></td>
+        <td class="td text-right whitespace-nowrap">
+          <button class="icon-btn text-primary hover:bg-primary-soft" title="수정" onclick="app.openRecordModal('${r.id}')"><i class="fa-solid fa-pen"></i></button>
+          <button class="icon-btn text-red-500 hover:bg-red-50" title="삭제" onclick="app.deleteRecord('${r.id}')"><i class="fa-solid fa-trash-can"></i></button>
+        </td>
+      </tr>`).join('');
+  },
+
+  drawCharts() {
+    if (typeof Chart === 'undefined') {
+      ['chart-students', 'chart-monthly'].forEach(id => { const c = document.getElementById(id); if (c) c.parentElement.innerHTML = '<div class="h-full flex items-center justify-center text-sm text-slate-400">차트를 불러오지 못했습니다 (인터넷 연결 확인)</div>'; });
+      return;
+    }
+    const d = store.data;
+    const counts = new Map();
+    d.records.forEach(r => counts.set(r.studentId, (counts.get(r.studentId) || 0) + 1));
+    const cs = document.getElementById('chart-students');
+    if (cs) {
+      const studs = sortedStudents();
+      this.charts.students = new Chart(cs, {
+        type: 'bar',
+        data: { labels: studs.map(s => s.name), datasets: [{ data: studs.map(s => counts.get(s.id) || 0), backgroundColor: 'rgba(26,115,232,.6)', borderColor: '#1a73e8', borderWidth: 1, borderRadius: 4, maxBarThickness: 22 }] },
+        options: {
+          indexAxis: 'y', maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.x}회` } } },
+          scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { grid: { display: false } } },
+          onClick: (evt, els) => { if (els.length) this.openStudentHistory(studs[els[0].index].id); }
+        }
+      });
+    }
+    const cm = document.getElementById('chart-monthly');
+    if (cm) {
+      const now = new Date();
+      const months = [];
+      for (let i = 5; i >= 0; i--) { const m = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(`${m.getFullYear()}-${pad(m.getMonth() + 1)}`); }
+      this.charts.monthly = new Chart(cm, {
+        type: 'line',
+        data: { labels: months, datasets: [{ data: months.map(m => d.records.filter(r => r.date.startsWith(m)).length), borderColor: '#34a853', backgroundColor: 'rgba(52,168,83,.15)', fill: true, cubicInterpolationMode: 'monotone', pointRadius: 4, pointBackgroundColor: '#34a853' }] },
+        options: {
+          maintainAspectRatio: false, animation: false,
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.y}건` } } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+        }
+      });
+    }
+  },
+
+  calendarHTML() {
+    const m = this.ui.month;
+    const y = m.getFullYear(), mo = m.getMonth();
+    const first = new Date(y, mo, 1).getDay();
+    const days = new Date(y, mo + 1, 0).getDate();
+    const today = todayStr();
+    const prefix = `${y}-${pad(mo + 1)}`;
+    const byDate = {};
+    store.data.records.filter(r => r.date.startsWith(prefix)).forEach(r => (byDate[r.date] = byDate[r.date] || []).push(r));
+    const plans = store.data.plans;
+    let cells = '';
+    for (let i = 0; i < first; i++) cells += '<div class="cal-cell bg-slate-50 border-b border-r border-slate-100"></div>';
+    for (let day = 1; day <= days; day++) {
+      const ds = `${prefix}-${pad(day)}`;
+      const dow = (first + day - 1) % 7;
+      const inPlans = plans.filter(p => p.startDate <= ds && ds <= p.endDate);
+      const labelPlan = inPlans.find(p => p.startDate === ds || day === 1 || dow === 0);
+      const recs = (byDate[ds] || []).sort((a, b) => a.createdAt - b.createdAt);
+      cells += `
+        <div class="cal-cell p-1.5 border-b border-r border-slate-100 cursor-pointer hover:bg-slate-50 ${inPlans.length ? 'bg-blue-50/60' : 'bg-white'} ${ds === today ? 'ring-2 ring-inset ring-primary' : ''}"
+             onclick="app.openRecordModal(null, {date:'${ds}'})" title="눌러서 이 날짜에 상담 기록 추가">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-xs font-semibold ${dow === 0 ? 'text-red-500' : dow === 6 ? 'text-blue-500' : 'text-slate-500'}">${day}</span>
+            ${labelPlan ? `<span class="text-[10px] text-primary font-semibold truncate">${esc(labelPlan.title)}</span>` : ''}
+          </div>
+          <div class="mt-1 space-y-0.5">
+            ${recs.slice(0, 3).map(r => `<div onclick="event.stopPropagation(); app.openRecordModal('${r.id}')" class="text-[11px] px-1.5 py-0.5 rounded border truncate hover:brightness-95 ${CAT_STYLE[r.category] || CAT_STYLE['기타']}" title="${esc(recordName(r) + ' · ' + r.content)}">${esc(recordName(r))}</div>`).join('')}
+            ${recs.length > 3 ? `<div class="text-[10px] text-slate-400 pl-1">+${recs.length - 3}건 더</div>` : ''}
+          </div>
+        </div>`;
+    }
+    const total = first + days;
+    for (let i = total; i < Math.ceil(total / 7) * 7; i++) cells += '<div class="cal-cell bg-slate-50 border-b border-r border-slate-100"></div>';
+    return `
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="card-title">상담 달력</h3>
+        <div class="flex items-center gap-1">
+          <button class="icon-btn text-slate-500 hover:bg-slate-100" onclick="app.changeMonth(-1)"><i class="fa-solid fa-chevron-left"></i></button>
+          <span class="font-bold w-28 text-center">${y}년 ${mo + 1}월</span>
+          <button class="icon-btn text-slate-500 hover:bg-slate-100" onclick="app.changeMonth(1)"><i class="fa-solid fa-chevron-right"></i></button>
+          <button class="btn-ghost ml-1 py-1.5" onclick="app.changeMonth(0)">오늘</button>
+        </div>
+      </div>
+      <div class="border-l border-t border-slate-100 rounded-lg overflow-hidden">
+        <div class="cal-grid bg-slate-50">${DOW.map((w, i) => `<div class="py-2 text-center text-xs font-bold border-b border-r border-slate-100 ${i === 0 ? 'text-red-500' : i === 6 ? 'text-blue-500' : 'text-slate-500'}">${w}</div>`).join('')}</div>
+        <div class="cal-grid">${cells}</div>
+      </div>
+      <p class="text-xs text-slate-400 mt-2"><span class="inline-block w-3 h-3 align-middle rounded-sm bg-blue-50 border border-blue-200 mr-1"></span>상담 계획 기간 · 날짜를 누르면 그날의 상담 기록을 추가할 수 있어요.</p>`;
+  },
+
+  changeMonth(offset) {
+    this.ui.month = offset === 0 ? firstOfMonth(new Date()) : new Date(this.ui.month.getFullYear(), this.ui.month.getMonth() + offset, 1);
+    const card = $('#calendar-card');
+    if (card) card.innerHTML = this.calendarHTML();
+  },
+
+  /* ---------- 상담 기록 입력·수정 ---------- */
+  openRecordModal(id, preset = {}) {
+    const d = store.data;
+    if (!d.students.length) { toast('먼저 학생 명단을 등록해 주세요.', 'error'); this.closeModal(); this.switchTab('students'); return; }
+    const r = id ? d.records.find(x => x.id === id) : null;
+    if (id && !r) return;
+    const sel = r ? r.studentId : (preset.studentId || '');
+    const groups = {};
+    sortedStudents().forEach(s => (groups[s.cls || '-'] = groups[s.cls || '-'] || []).push(s));
+    const options = Object.entries(groups).map(([cls, list]) => `
+      <optgroup label="${cls === '-' ? '반 미지정' : esc(cls) + '반'}">
+        ${list.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${s.number ? s.number + '번 ' : ''}${esc(s.name)}${s.role ? ' (' + esc(s.role) + ')' : ''}</option>`).join('')}
+      </optgroup>`).join('');
+    const orphan = r && !stuById(r.studentId) ? `<option value="${r.studentId}" selected>${esc(recordName(r))}</option>` : '';
+    const cat = r ? r.category : (preset.category || '생활');
+    const cats = CATEGORIES.includes(cat) ? CATEGORIES : [...CATEGORIES, cat];
+
+    this.openModal(`
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 fade-in">
+        <h3 class="text-lg font-bold mb-4">${r ? '상담 기록 수정' : '새 상담 기록'}</h3>
+        <form id="record-form" class="space-y-4">
+          <div>
+            <label class="label">대상 학생</label>
+            <select id="rf-student" class="input" required onchange="app.updateStudentHint()">
+              <option value="" disabled ${sel ? '' : 'selected'}>학생 선택</option>${orphan}${options}
+            </select>
+            <p id="rf-hint" class="text-xs text-slate-500 mt-1 min-h-[1rem]"></p>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="label">상담 날짜</label><input type="date" id="rf-date" class="input" required value="${r ? r.date : (preset.date || todayStr())}"></div>
+            <div><label class="label">분야</label><select id="rf-cat" class="input">${cats.map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+          </div>
+          <div><label class="label">상담 내용</label><textarea id="rf-content" class="input resize-y" rows="7" required placeholder="상담한 내용, 학생의 반응, 후속 조치 등을 기록하세요.">${esc(r ? r.content : '')}</textarea></div>
+          <div class="flex items-center justify-between pt-2">
+            ${r ? `<button type="button" class="btn-danger" onclick="app.deleteRecord('${r.id}')"><i class="fa-solid fa-trash-can"></i>삭제</button>` : '<span></span>'}
+            <div class="flex gap-2">
+              <button type="button" class="btn-ghost" onclick="app.closeModal()">취소</button>
+              <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>저장</button>
+            </div>
+          </div>
+        </form>
+      </div>`);
+    $('#record-form').addEventListener('submit', e => this.saveRecord(e, id));
+    this.updateStudentHint();
+    (sel ? $('#rf-content') : $('#rf-student')).focus();
+  },
+
+  updateStudentHint() {
+    const sid = $('#rf-student')?.value;
+    const el = $('#rf-hint');
+    if (!el) return;
+    if (!sid) { el.textContent = ''; return; }
+    const recs = store.data.records.filter(r => r.studentId === sid).sort((a, b) => b.date.localeCompare(a.date));
+    el.textContent = recs.length ? `이전 상담 ${recs.length}회 · 최근 ${fmtDay(recs[0].date, true)} (${recs[0].category})` : '이 학생의 첫 상담 기록입니다.';
+  },
+
+  saveRecord(e, id) {
+    e.preventDefault();
+    const studentId = $('#rf-student').value;
+    const content = $('#rf-content').value.trim();
+    const date = $('#rf-date').value;
+    if (!studentId || !date || !content) { toast('학생, 날짜, 상담 내용을 모두 입력해 주세요.', 'error'); return; }
+    const s = stuById(studentId);
+    const now = Date.now();
+    const fields = { studentId, studentName: s ? s.name : '', date, category: $('#rf-cat').value, content, updatedAt: now };
+    if (id) {
+      const r = store.data.records.find(x => x.id === id);
+      if (!s) fields.studentName = r.studentName;
+      Object.assign(r, fields);
+      toast('상담 기록을 수정했습니다.');
+    } else {
+      store.data.records.push({ id: uid('r'), createdAt: now, ...fields });
+      toast('상담 기록을 저장했습니다.');
+    }
+    commit();
+    this.closeModal();
+    this.render();
+  },
+
+  deleteRecord(id) {
+    const r = store.data.records.find(x => x.id === id);
+    if (!r || !confirm(`${fmtDay(r.date, true)} ${recordName(r)} 학생의 상담 기록을 삭제할까요?`)) return;
+    store.data.records = store.data.records.filter(x => x.id !== id);
+    commit();
+    this.closeModal();
+    this.render();
+    toast('상담 기록을 삭제했습니다.');
+  },
+
+  openStudentHistory(id) {
+    const s = stuById(id);
+    if (!s) return;
+    const recs = store.data.records.filter(r => r.studentId === id).sort((a, b) => b.date.localeCompare(a.date));
+    this.openModal(`
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-6 fade-in max-h-[90vh] flex flex-col">
+        <div class="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-lg font-bold flex items-center gap-2">${esc(s.name)} ${roleBadge(s.role)}</h3>
+            <p class="text-sm text-slate-500">${esc(stuLabel(s))} · 상담 ${recs.length}회${recs.length ? ` · 최근 ${fmtDay(recs[0].date, true)}` : ''}</p>
+            ${s.memo ? `<p class="text-sm text-slate-600 mt-2 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 whitespace-pre-line"><i class="fa-solid fa-note-sticky text-amber-500 mr-1"></i>${esc(s.memo)}</p>` : ''}
+          </div>
+          <button class="icon-btn text-slate-400 hover:bg-slate-100" onclick="app.closeModal()"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="overflow-y-auto space-y-3 flex-1 pr-1">
+          ${recs.length ? recs.map(r => `
+            <div class="border border-slate-200 rounded-lg p-3 hover:border-primary/40 cursor-pointer" onclick="app.openRecordModal('${r.id}')">
+              <div class="flex items-center gap-2 mb-1"><span class="text-sm font-semibold">${fmtDay(r.date, true)}</span>${catBadge(r.category)}</div>
+              <p class="text-sm text-slate-700 whitespace-pre-line">${esc(r.content)}</p>
+            </div>`).join('') : '<p class="text-center text-slate-400 py-10">아직 상담 기록이 없습니다.</p>'}
+        </div>
+        <div class="flex justify-end gap-2 pt-4">
+          <button class="btn-ghost" onclick="app.closeModal()">닫기</button>
+          <button class="btn-primary" onclick="app.openRecordModal(null, {studentId:'${s.id}'})"><i class="fa-solid fa-plus"></i>상담 기록 추가</button>
+        </div>
+      </div>`);
+  },
+
+  /* =======================================================
+     탭 2. 상담 계획
+     ======================================================= */
+  planStatus(p) {
+    const t = todayStr();
+    return t < p.startDate ? 'upcoming' : t > p.endDate ? 'ended' : 'active';
+  },
+
+  planStats(p) {
+    const all = sortedStudents();
+    const idSet = new Set(p.targetIds);
+    const targets = p.targetMode === 'select' ? all.filter(s => idSet.has(s.id)) : all;
+    const doneIds = new Set(store.data.records.filter(r => r.date >= p.startDate && r.date <= p.endDate).map(r => r.studentId));
+    const done = targets.filter(s => doneIds.has(s.id));
+    const todo = targets.filter(s => !doneIds.has(s.id));
+    const goal = Math.max(1, Number(p.targetCount) || targets.length || 1);
+    return { targets, done, todo, goal, pct: Math.min(100, Math.round(done.length / goal * 100)), status: this.planStatus(p) };
+  },
+
+  renderPlans(v) {
+    const d = store.data;
+    const today = todayStr();
+    const order = { active: 0, upcoming: 1, ended: 2 };
+    const plans = [...d.plans].sort((a, b) => {
+      const sa = this.planStatus(a), sb = this.planStatus(b);
+      if (sa !== sb) return order[sa] - order[sb];
+      if (sa === 'ended') return b.endDate.localeCompare(a.endDate);
+      return a.startDate.localeCompare(b.startDate);
+    });
+
+    // 누락 위험: 최근 N일 동안 상담이 없는 학생
+    const N = this.ui.missingDays;
+    const last = lastCounselMap();
+    const risk = sortedStudents()
+      .map(s => ({ s, last: last.get(s.id), gap: last.has(s.id) ? daysBetween(last.get(s.id), today) : Infinity }))
+      .filter(x => x.gap >= N)
+      .sort((a, b) => b.gap - a.gap || cmpStudent(a.s, b.s));
+    // 어떤 계획에도 들어 있지 않은 학생
+    const covered = new Set();
+    let coverAll = false;
+    d.plans.forEach(p => { if (p.targetMode === 'all') coverAll = true; else p.targetIds.forEach(id => covered.add(id)); });
+    const uncovered = d.plans.length && !coverAll ? sortedStudents().filter(s => !covered.has(s.id)) : [];
+
+    v.innerHTML = `
+      <div class="fade-in space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-bold">상담 계획</h2>
+            <p class="text-sm text-slate-500">상담 주간과 목표 인원을 정하면, 기간 안에 상담한 학생 수로 진행률을 자동으로 계산합니다.</p>
+          </div>
+          <button class="btn-primary" onclick="app.openPlanModal()"><i class="fa-solid fa-plus"></i>계획 추가</button>
+        </div>
+
+        <div class="card border-orange-200 bg-orange-50/40">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 class="card-title text-orange-800"><i class="fa-solid fa-triangle-exclamation text-orange-500"></i>상담 누락 위험 학생 <span class="text-sm font-normal">(${risk.length}명)</span></h3>
+            <label class="text-sm text-slate-600 flex items-center gap-2">기준
+              <select class="input w-auto py-1" onchange="app.ui.missingDays=Number(this.value); app.render()">
+                ${[30, 45, 60, 90, 120].map(n => `<option value="${n}" ${n === N ? 'selected' : ''}>최근 ${n}일 상담 없음</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          ${!d.students.length ? '<p class="text-sm text-slate-500">학생 명단을 먼저 등록해 주세요.</p>' :
+            risk.length ? `<div class="flex flex-wrap gap-1.5">${risk.map(x => `
+              <button class="chip bg-white border-orange-200 text-slate-700 hover:border-orange-400" onclick="app.openRecordModal(null, {studentId:'${x.s.id}'})" title="눌러서 상담 기록 추가">
+                ${esc(x.s.name)} <span class="text-orange-600 font-semibold">${x.last ? x.gap + '일 전' : '기록 없음'}</span>
+              </button>`).join('')}</div>` :
+            `<p class="text-sm text-green-700"><i class="fa-solid fa-circle-check mr-1"></i>모든 학생이 최근 ${N}일 안에 상담을 받았습니다.</p>`}
+          ${uncovered.length ? `
+            <div class="mt-4 pt-3 border-t border-orange-200">
+              <p class="text-sm font-semibold text-slate-700 mb-2">어떤 상담 계획에도 들어 있지 않은 학생 (${uncovered.length}명)</p>
+              <div class="flex flex-wrap gap-1.5">${uncovered.map(s => `<span class="chip bg-white border-slate-200 text-slate-600">${esc(s.name)}</span>`).join('')}</div>
+            </div>` : ''}
+        </div>
+
+        ${plans.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-6">${plans.map(p => this.planCard(p)).join('')}</div>` : `
+          <div class="card text-center py-14">
+            <i class="fa-regular fa-calendar-plus text-4xl text-slate-300 mb-3"></i>
+            <p class="text-slate-500">아직 상담 계획이 없습니다.</p>
+            <p class="text-sm text-slate-400 mt-1">예: "2학기 1차 정기 상담 주간 · 11.10~11.14 · 전체 학생"</p>
+            <button class="btn-primary mt-4" onclick="app.openPlanModal()"><i class="fa-solid fa-plus"></i>첫 계획 만들기</button>
+          </div>`}
+      </div>`;
+  },
+
+  planCard(p) {
+    const st = this.planStats(p);
+    const today = todayStr();
+    const achieved = st.done.length >= st.goal;
+    const badge = {
+      active: ['진행 중', 'bg-blue-50 text-primary border-blue-200'],
+      upcoming: ['예정', 'bg-slate-100 text-slate-600 border-slate-200'],
+      ended: achieved ? ['달성', 'bg-green-50 text-green-700 border-green-200'] : ['미달성', 'bg-red-50 text-red-600 border-red-200']
+    }[st.status];
+    let when;
+    if (st.status === 'active') { const left = daysBetween(today, p.endDate); when = left === 0 ? '오늘 마감' : `마감까지 ${left}일`; }
+    else if (st.status === 'upcoming') when = `시작까지 ${daysBetween(today, p.startDate)}일`;
+    else when = achieved ? '목표 달성' : `목표보다 ${st.goal - st.done.length}명 부족`;
+    const bar = achieved ? 'bg-green-500' : st.status === 'ended' ? 'bg-red-400' : st.status === 'active' ? 'bg-primary' : 'bg-slate-300';
+    const addDate = st.status === 'active' ? today : st.status === 'upcoming' ? p.startDate : p.endDate;
+    const withYear = p.startDate.slice(0, 4) !== String(new Date().getFullYear());
+
+    return `
+      <div class="card flex flex-col">
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 mb-1.5"><span class="badge ${badge[1]}">${badge[0]}</span><span class="text-xs text-slate-500">${fmtDay(p.startDate, withYear)} ~ ${fmtDay(p.endDate, withYear)}</span></div>
+            <h4 class="font-bold text-slate-800 text-base truncate">${esc(p.title)}</h4>
+            <p class="text-xs text-slate-500 mt-0.5">${p.targetMode === 'all' ? '전체 학생' : '선택한 학생'} ${st.targets.length}명 대상 · ${when}</p>
+          </div>
+          <div class="flex shrink-0">
+            <button class="icon-btn text-primary hover:bg-primary-soft" title="수정" onclick="app.openPlanModal('${p.id}')"><i class="fa-solid fa-pen"></i></button>
+            <button class="icon-btn text-red-500 hover:bg-red-50" title="삭제" onclick="app.deletePlan('${p.id}')"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+        <div class="mt-4">
+          <div class="flex justify-between text-sm mb-1"><span class="text-slate-600">진행률</span><span class="font-bold">${st.pct}%</span></div>
+          <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${bar} transition-all" style="width:${st.pct}%"></div></div>
+        </div>
+        <div class="grid grid-cols-3 text-center mt-4 bg-slate-50 border border-slate-100 rounded-lg py-2.5">
+          <div><div class="text-xs text-slate-400">목표 인원</div><div class="font-bold text-lg">${st.goal}명</div></div>
+          <div><div class="text-xs text-slate-400">상담 완료</div><div class="font-bold text-lg text-green-600">${st.done.length}명</div></div>
+          <div><div class="text-xs text-slate-400">남은 인원</div><div class="font-bold text-lg text-orange-500">${Math.max(0, st.goal - st.done.length)}명</div></div>
+        </div>
+        <details class="mt-3" ${st.status !== 'upcoming' && st.todo.length ? 'open' : ''}>
+          <summary class="text-sm font-semibold cursor-pointer text-slate-700 py-1"><i class="fa-solid fa-chevron-right chev text-xs mr-1 transition-transform"></i>아직 상담하지 않은 대상 학생 (${st.todo.length}명)</summary>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            ${st.todo.length ? st.todo.map(s => `<button class="chip bg-white border-slate-300 text-slate-700 hover:border-primary hover:text-primary" title="눌러서 상담 기록 추가" onclick="app.openRecordModal(null, {studentId:'${s.id}', date:'${addDate}'})"><i class="fa-regular fa-circle text-[9px]"></i>${esc(s.name)}</button>`).join('') : '<span class="text-sm text-green-600">대상 학생 모두 상담을 마쳤습니다.</span>'}
+          </div>
+        </details>
+        <details class="mt-1">
+          <summary class="text-sm font-semibold cursor-pointer text-slate-700 py-1"><i class="fa-solid fa-chevron-right chev text-xs mr-1 transition-transform"></i>상담 완료 학생 (${st.done.length}명)</summary>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            ${st.done.length ? st.done.map(s => `<button class="chip bg-green-50 border-green-200 text-green-700" onclick="app.openStudentHistory('${s.id}')"><i class="fa-solid fa-check text-[10px]"></i>${esc(s.name)}</button>`).join('') : '<span class="text-sm text-slate-400">아직 없습니다.</span>'}
+          </div>
+        </details>
+        ${p.memo ? `<p class="text-xs text-slate-500 mt-3 whitespace-pre-line border-t border-slate-100 pt-3">${esc(p.memo)}</p>` : ''}
+      </div>`;
+  },
+
+  openPlanModal(id) {
+    const d = store.data;
+    if (!d.students.length) { toast('먼저 학생 명단을 등록해 주세요.', 'error'); this.switchTab('students'); return; }
+    const p = id ? d.plans.find(x => x.id === id) : null;
+    const [ws, we] = weekRange(0);
+    const mode = p ? p.targetMode : 'all';
+    const ids = new Set(p ? p.targetIds : []);
+    const studs = sortedStudents();
+    this.ui.planGoalTouched = !!p;
+    const quick = [['week0', '이번 주'], ['week1', '다음 주'], ['week2', '2주 뒤'], ['month0', '이번 달'], ['month1', '다음 달']];
+
+    this.openModal(`
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-6 fade-in max-h-[92vh] overflow-y-auto">
+        <h3 class="text-lg font-bold mb-4">${p ? '상담 계획 수정' : '상담 계획 추가'}</h3>
+        <form id="plan-form" class="space-y-5">
+          <div><label class="label">계획명</label><input id="pf-title" class="input" required value="${esc(p ? p.title : '')}" placeholder="예: 2학기 1차 정기 상담 주간"></div>
+          <div>
+            <label class="label">상담 기간</label>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="date" id="pf-start" class="input w-auto" required value="${p ? p.startDate : ws}">
+              <span class="text-slate-400">~</span>
+              <input type="date" id="pf-end" class="input w-auto" required value="${p ? p.endDate : we}">
+            </div>
+            <div class="flex flex-wrap gap-1.5 mt-2">${quick.map(([k, l]) => `<button type="button" class="chip bg-white border-slate-300 text-slate-600 hover:border-primary hover:text-primary" onclick="app.setPlanRange('${k}')">${l}</button>`).join('')}</div>
+          </div>
+          <div>
+            <label class="label">상담 대상</label>
+            <div class="flex flex-wrap gap-5 text-sm">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="pf-mode" value="all" ${mode === 'all' ? 'checked' : ''} onchange="app.planModeChanged()"> 전체 학생 (${studs.length}명)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="pf-mode" value="select" ${mode === 'select' ? 'checked' : ''} onchange="app.planModeChanged()"> 학생 직접 선택</label>
+            </div>
+            <div id="pf-select-box" class="${mode === 'select' ? '' : 'hidden'} mt-3 border border-slate-200 rounded-lg overflow-hidden">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs">
+                <span id="pf-sel-count" class="font-semibold text-slate-600"></span>
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" class="chip bg-white border-slate-300" onclick="app.planSelect('all')">전체 선택</button>
+                  <button type="button" class="chip bg-white border-slate-300" onclick="app.planSelect('none')">선택 해제</button>
+                  <button type="button" class="chip bg-white border-orange-300 text-orange-700" onclick="app.planSelect('risk')">최근 ${this.ui.missingDays}일 미상담 학생</button>
+                </div>
+              </div>
+              <div class="max-h-56 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-0.5 p-2">
+                ${studs.map(s => `<label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 text-sm cursor-pointer"><input type="checkbox" class="pf-stu" value="${s.id}" ${ids.has(s.id) ? 'checked' : ''} onchange="app.planSelChanged()"><span class="truncate">${esc(stuLabel(s))}</span></label>`).join('')}
+              </div>
+            </div>
+          </div>
+          <div>
+            <label class="label">목표 상담 인원</label>
+            <div class="flex items-center gap-2"><input type="number" id="pf-goal" class="input w-28" min="1" required value="${p ? (p.targetCount || '') : studs.length}" oninput="app.ui.planGoalTouched=true"><span class="text-sm text-slate-600">명</span></div>
+            <p class="text-xs text-slate-500 mt-1">기간 안에 1회 이상 상담한 대상 학생 수로 진행률을 계산합니다. (대상 학생 수보다 적게 정할 수도 있어요)</p>
+          </div>
+          <div><label class="label">메모 <span class="text-slate-400 font-normal">(선택)</span></label><textarea id="pf-memo" class="input" rows="2" placeholder="예: 진로 희망 조사 결과 바탕으로 진행">${esc(p ? p.memo : '')}</textarea></div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" class="btn-ghost" onclick="app.closeModal()">취소</button>
+            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>${p ? '저장' : '추가'}</button>
+          </div>
+        </form>
+      </div>`);
+    $('#plan-form').addEventListener('submit', e => this.savePlan(e, id));
+    this.planSelChanged();
+    $('#pf-title').focus();
+  },
+
+  setPlanRange(kind) {
+    let s, e;
+    if (kind.startsWith('week')) [s, e] = weekRange(Number(kind.slice(4)));
+    else {
+      const n = new Date();
+      const off = Number(kind.slice(5));
+      s = ymd(new Date(n.getFullYear(), n.getMonth() + off, 1));
+      e = ymd(new Date(n.getFullYear(), n.getMonth() + off + 1, 0));
+    }
+    $('#pf-start').value = s;
+    $('#pf-end').value = e;
+  },
+
+  planMode() { return document.querySelector('input[name="pf-mode"]:checked')?.value || 'all'; },
+
+  planModeChanged() {
+    $('#pf-select-box').classList.toggle('hidden', this.planMode() !== 'select');
+    this.planSelChanged();
+  },
+
+  planSelChanged() {
+    const n = document.querySelectorAll('.pf-stu:checked').length;
+    const cnt = $('#pf-sel-count');
+    if (cnt) cnt.textContent = `${n}명 선택됨`;
+    if (!this.ui.planGoalTouched) {
+      const goal = this.planMode() === 'all' ? store.data.students.length : n;
+      $('#pf-goal').value = goal || '';
+    }
+  },
+
+  planSelect(kind) {
+    const last = lastCounselMap();
+    const today = todayStr();
+    document.querySelectorAll('.pf-stu').forEach(cb => {
+      if (kind === 'all') cb.checked = true;
+      else if (kind === 'none') cb.checked = false;
+      else cb.checked = !last.has(cb.value) || daysBetween(last.get(cb.value), today) >= this.ui.missingDays;
+    });
+    this.planSelChanged();
+  },
+
+  savePlan(e, id) {
+    e.preventDefault();
+    const title = $('#pf-title').value.trim();
+    const startDate = $('#pf-start').value, endDate = $('#pf-end').value;
+    const mode = this.planMode();
+    const targetIds = mode === 'select' ? [...document.querySelectorAll('.pf-stu:checked')].map(cb => cb.value) : [];
+    const goal = toInt($('#pf-goal').value);
+    const targetN = mode === 'select' ? targetIds.length : store.data.students.length;
+    if (!title) return toast('계획명을 입력해 주세요.', 'error');
+    if (!startDate || !endDate || startDate > endDate) return toast('상담 기간을 다시 확인해 주세요. (시작일이 종료일보다 늦습니다)', 'error');
+    if (mode === 'select' && !targetIds.length) return toast('상담 대상 학생을 1명 이상 선택해 주세요.', 'error');
+    if (goal < 1) return toast('목표 인원을 1명 이상으로 정해 주세요.', 'error');
+    if (goal > targetN) return toast(`목표 인원(${goal}명)이 대상 학생 수(${targetN}명)보다 많습니다.`, 'error');
+    const plan = { title, startDate, endDate, targetMode: mode, targetIds, targetCount: goal, memo: $('#pf-memo').value.trim() };
+    if (id) Object.assign(store.data.plans.find(p => p.id === id), plan);
+    else store.data.plans.push({ id: uid('p'), ...plan });
+    commit();
+    this.closeModal();
+    this.render();
+    toast(id ? '상담 계획을 수정했습니다.' : '상담 계획을 추가했습니다.');
+  },
+
+  deletePlan(id) {
+    const p = store.data.plans.find(x => x.id === id);
+    if (!p || !confirm(`"${p.title}" 계획을 삭제할까요?\n(상담 기록은 지워지지 않습니다)`)) return;
+    store.data.plans = store.data.plans.filter(x => x.id !== id);
+    commit();
+    this.render();
+    toast('상담 계획을 삭제했습니다.');
+  },
+
+  /* =======================================================
+     탭 3. 학생 명단 설정
+     ======================================================= */
+  renderStudents(v) {
+    v.innerHTML = `
+      <div class="fade-in grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="space-y-6">
+          <div class="card">
+            <h3 class="card-title"><i class="fa-solid fa-user-plus text-primary"></i>학생 개별 추가</h3>
+            <form id="stu-add-form" class="mt-4 space-y-3" autocomplete="off">
+              <div class="grid grid-cols-2 gap-3">
+                <div><label class="label">반</label><input id="sa-cls" class="input" placeholder="예: 6" value="${esc(this.ui.lastCls || '')}"></div>
+                <div><label class="label">번호</label><input id="sa-num" type="number" min="1" class="input" required value="${this.ui.nextNum || ''}"></div>
+              </div>
+              <div><label class="label">이름</label><input id="sa-name" class="input" required></div>
+              <div><label class="label">비고</label><input id="sa-role" class="input" list="role-list" placeholder="반장, 부반장 등"></div>
+              <div><label class="label">메모 <span class="text-slate-400 font-normal">(특이사항)</span></label><textarea id="sa-memo" class="input" rows="2"></textarea></div>
+              <button type="submit" class="btn-primary w-full"><i class="fa-solid fa-plus"></i>추가</button>
+            </form>
+            <datalist id="role-list"><option value="반장"><option value="부반장"></datalist>
+          </div>
+          <div class="card">
+            <h3 class="card-title"><i class="fa-solid fa-file-excel text-green-600"></i>엑셀로 한 번에 등록</h3>
+            <p class="text-xs text-slate-500 mt-2 leading-relaxed">양식의 <b>반·번호·이름·비고·메모</b> 열을 채워 올려 주세요.<br>반·번호가 같은 학생이 이미 있으면 정보가 새로 갱신됩니다.</p>
+            <div class="grid grid-cols-2 gap-2 mt-4">
+              <button class="btn-outline" onclick="app.downloadTemplate()"><i class="fa-solid fa-download"></i>양식 받기</button>
+              <label class="btn-outline"><i class="fa-solid fa-upload"></i>엑셀 올리기<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="app.uploadStudents(event)"></label>
+            </div>
+          </div>
+        </div>
+        <div class="card lg:col-span-2">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="card-title"><span>등록된 학생 명단 (<span id="stu-count">0</span>명)</span></h3>
+          </div>
+          <div class="border border-slate-200 rounded-lg overflow-hidden">
+            <div class="max-h-[600px] overflow-y-auto">
+              <table class="w-full text-sm">
+                <thead class="bg-slate-50 border-b border-slate-200 sticky top-0 z-10" id="stu-thead"></thead>
+                <tbody id="stu-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    $('#stu-add-form').addEventListener('submit', e => this.addStudent(e));
+    this.renderStudentRows();
+  },
+
+  renderStudentRows() {
+    const tb = $('#stu-tbody');
+    if (!tb) return;
+    const { key, dir } = this.ui.stuSort;
+    const counts = new Map();
+    store.data.records.forEach(r => counts.set(r.studentId, (counts.get(r.studentId) || 0) + 1));
+    const list = [...store.data.students].sort((a, b) => {
+      let c = 0;
+      if (key === 'cls') c = cmpStudent(a, b);
+      else if (key === 'number') c = ((a.number || 999) - (b.number || 999)) || cmpStudent(a, b);
+      else if (key === 'name') c = a.name.localeCompare(b.name, 'ko') || cmpStudent(a, b);
+      else if (key === 'role') c = (a.role ? 0 : 1) - (b.role ? 0 : 1) || a.role.localeCompare(b.role, 'ko') || cmpStudent(a, b);
+      else if (key === 'count') c = (counts.get(a.id) || 0) - (counts.get(b.id) || 0) || cmpStudent(a, b);
+      return c * dir;
+    });
+    const th = (k, label, cls = '') => `<th class="th ${cls}"><button class="inline-flex items-center gap-1 hover:text-slate-800" onclick="app.sortStudents('${k}')">${label}<i class="fa-solid ${key === k ? (dir > 0 ? 'fa-sort-up' : 'fa-sort-down') + ' text-primary' : 'fa-sort text-slate-300'} text-[10px]"></i></button></th>`;
+    $('#stu-thead').innerHTML = `<tr>${th('cls', '반', 'w-16')}${th('number', '번호', 'w-16')}${th('name', '이름')}${th('role', '비고')}${th('count', '상담', 'w-16')}<th class="th text-right w-24">관리</th></tr>`;
+    $('#stu-count').textContent = list.length;
+    tb.innerHTML = list.length ? list.map(s => `
+      <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+        <td class="td text-slate-500">${esc(clsLabel(s))}</td>
+        <td class="td text-slate-500">${s.number ? s.number + '번' : ''}</td>
+        <td class="td font-semibold"><button class="hover:text-primary" onclick="app.openStudentHistory('${s.id}')">${esc(s.name)}</button>${s.memo ? ` <i class="fa-solid fa-note-sticky text-amber-400 text-xs" title="${esc(s.memo)}"></i>` : ''}</td>
+        <td class="td">${roleBadge(s.role)}</td>
+        <td class="td"><span class="${counts.get(s.id) ? 'text-primary font-semibold' : 'text-slate-300'}">${counts.get(s.id) || 0}회</span></td>
+        <td class="td text-right whitespace-nowrap">
+          <button class="icon-btn text-primary hover:bg-primary-soft" title="수정" onclick="app.openStudentModal('${s.id}')"><i class="fa-solid fa-pen"></i></button>
+          <button class="icon-btn text-red-500 hover:bg-red-50" title="삭제" onclick="app.deleteStudent('${s.id}')"><i class="fa-solid fa-trash-can"></i></button>
+        </td>
+      </tr>`).join('') : `<tr><td colspan="6" class="px-4 py-12 text-center text-slate-400">등록된 학생이 없습니다. 왼쪽에서 추가하거나 엑셀로 올려 주세요.</td></tr>`;
+  },
+
+  sortStudents(k) {
+    const s = this.ui.stuSort;
+    if (s.key === k) s.dir *= -1; else { s.key = k; s.dir = 1; }
+    this.renderStudentRows();
+  },
+
+  findDup(cls, number, exceptId) {
+    if (!number) return null;
+    return store.data.students.find(s => s.id !== exceptId && String(s.cls) === String(cls) && s.number === number);
+  },
+
+  addStudent(e) {
+    e.preventDefault();
+    const cls = $('#sa-cls').value.trim().replace(/\s*반$/, '');
+    const number = toInt($('#sa-num').value);
+    const name = $('#sa-name').value.trim();
+    if (!name) return toast('이름을 입력해 주세요.', 'error');
+    const dup = this.findDup(cls, number);
+    if (dup) return toast(`${cls ? cls + '반 ' : ''}${number}번은 이미 ${dup.name} 학생으로 등록되어 있습니다.`, 'error');
+    store.data.students.push({ id: uid('s'), cls, number, name, role: $('#sa-role').value.trim(), memo: $('#sa-memo').value.trim() });
+    commit();
+    this.ui.lastCls = cls;
+    this.ui.nextNum = number ? number + 1 : '';
+    $('#sa-num').value = this.ui.nextNum;
+    $('#sa-name').value = ''; $('#sa-role').value = ''; $('#sa-memo').value = '';
+    $('#sa-name').focus();
+    this.renderStudentRows();
+    toast(`${name} 학생을 추가했습니다.`);
+  },
+
+  openStudentModal(id) {
+    const s = stuById(id);
+    if (!s) return;
+    this.openModal(`
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-md p-6 fade-in">
+        <h3 class="text-lg font-bold mb-4">학생 정보 수정</h3>
+        <form id="stu-edit-form" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="label">반</label><input id="se-cls" class="input" value="${esc(s.cls)}"></div>
+            <div><label class="label">번호</label><input id="se-num" type="number" min="1" class="input" value="${s.number || ''}"></div>
+          </div>
+          <div><label class="label">이름</label><input id="se-name" class="input" required value="${esc(s.name)}"></div>
+          <div><label class="label">비고</label><input id="se-role" class="input" list="role-list-m" value="${esc(s.role)}" placeholder="반장, 부반장 등"><datalist id="role-list-m"><option value="반장"><option value="부반장"></datalist></div>
+          <div><label class="label">메모 (특이사항)</label><textarea id="se-memo" class="input" rows="3">${esc(s.memo)}</textarea></div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" class="btn-ghost" onclick="app.closeModal()">취소</button>
+            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>저장</button>
+          </div>
+        </form>
+      </div>`);
+    $('#stu-edit-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const cls = $('#se-cls').value.trim().replace(/\s*반$/, '');
+      const number = toInt($('#se-num').value);
+      const name = $('#se-name').value.trim();
+      if (!name) return toast('이름을 입력해 주세요.', 'error');
+      const dup = this.findDup(cls, number, id);
+      if (dup) return toast(`${cls ? cls + '반 ' : ''}${number}번은 이미 ${dup.name} 학생이 쓰고 있습니다.`, 'error');
+      Object.assign(s, { cls, number, name, role: $('#se-role').value.trim(), memo: $('#se-memo').value.trim() });
+      store.data.records.forEach(r => { if (r.studentId === id) r.studentName = name; });
+      commit();
+      this.closeModal();
+      this.render();
+      toast('학생 정보를 수정했습니다.');
+    });
+  },
+
+  deleteStudent(id) {
+    const s = stuById(id);
+    if (!s) return;
+    const n = store.data.records.filter(r => r.studentId === id).length;
+    if (!confirm(`${stuLabel(s)} 학생을 명단에서 삭제할까요?${n ? `\n\n이 학생의 상담 기록 ${n}건은 지워지지 않고 "(삭제됨)"으로 표시됩니다.` : ''}`)) return;
+    store.data.students = store.data.students.filter(x => x.id !== id);
+    store.data.plans.forEach(p => { p.targetIds = p.targetIds.filter(x => x !== id); if (p.targetMode === 'select' && !p.targetIds.length) p.targetMode = 'all'; });
+    commit();
+    this.render();
+    toast('학생을 삭제했습니다.');
+  },
+
+  downloadTemplate() {
+    if (typeof XLSX === 'undefined') return toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.', 'error');
+    const rows = store.data.students.length
+      ? sortedStudents().map(s => ({ '반': s.cls, '번호': s.number || '', '이름': s.name, '비고': s.role, '메모': s.memo }))
+      : [{ '반': '6', '번호': 1, '이름': '홍길동', '비고': '반장', '메모': '' }, { '반': '6', '번호': 2, '이름': '김유신', '비고': '', '메모': '' }];
+    const ws = XLSX.utils.json_to_sheet(rows, { header: ['반', '번호', '이름', '비고', '메모'] });
+    ws['!cols'] = [{ wch: 6 }, { wch: 6 }, { wch: 12 }, { wch: 12 }, { wch: 40 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '학생명단');
+    XLSX.writeFile(wb, '학생명단_양식.xlsx');
+  },
+
+  uploadStudents(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (typeof XLSX === 'undefined') return toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.', 'error');
+    const reader = new FileReader();
+    reader.onload = evt => {
+      try {
+        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        const get = (row, ...keys) => {
+          for (const k of Object.keys(row)) { const kk = k.replace(/\s/g, '').toLowerCase(); if (keys.includes(kk)) return String(row[k]).trim(); }
+          return '';
+        };
+        let added = 0, updated = 0, skipped = 0;
+        rows.forEach(row => {
+          const name = get(row, '이름', '성명', 'name');
+          if (!name) { skipped++; return; }
+          let cls = get(row, '반', 'class', 'cls');
+          if (!cls) { const g = get(row, 'grade', '학년반', '소속'); const m = g.match(/(\d+)\s*반/); cls = m ? m[1] : g; }
+          cls = cls.replace(/\s*반$/, '');
+          const number = toInt(get(row, '번호', 'number', 'no'));
+          const role = get(row, '비고', 'role', 'note');
+          const memo = get(row, '메모', '특이사항', 'memo', 'notes');
+          const dup = this.findDup(cls, number);
+          if (dup) { Object.assign(dup, { name, role, memo: memo || dup.memo }); updated++; }
+          else { store.data.students.push({ id: uid('s'), cls, number, name, role, memo }); added++; }
+        });
+        if (!added && !updated) return toast('읽을 수 있는 학생이 없습니다. 첫 줄에 "반, 번호, 이름" 제목이 있는지 확인해 주세요.', 'error');
+        commit();
+        this.render();
+        toast(`새로 ${added}명 추가, ${updated}명 갱신${skipped ? `, ${skipped}줄 건너뜀` : ''}`);
+      } catch (err) { console.error(err); toast('엑셀 파일을 읽지 못했습니다.', 'error'); }
+    };
+    reader.readAsArrayBuffer(file);
+  },
+
+  /* =======================================================
+     탭 4. 시스템 설정
+     ======================================================= */
+  renderSettings(v) {
+    const c = store.config;
+    const prev = store.getPrev();
+    const gasLine = !gas.enabled() ? '<span class="text-slate-500">연동되어 있지 않습니다.</span>' :
+      gas.state === 'ok' ? `<span class="text-green-700"><i class="fa-solid fa-circle-check mr-1"></i>동기화됨 · ${fmtTime(c.lastGasSync)}</span>` :
+      gas.state === 'error' ? `<span class="text-red-600"><i class="fa-solid fa-circle-exclamation mr-1"></i>${esc(gas.lastError)}</span>` :
+      gas.state === 'offline' ? '<span class="text-amber-700">오프라인 상태입니다. 인터넷이 연결되면 자동으로 동기화합니다.</span>' :
+      gas.state === 'conflict' ? '<span class="text-amber-700">시트와 이 PC의 데이터가 서로 달라 확인이 필요합니다. [지금 동기화]를 눌러 주세요.</span>' :
+      '<span class="text-primary">동기화 중…</span>';
+    const fileLine = !fileSync.supported ? '<span class="text-slate-500">이 브라우저는 PC 파일 자동 저장을 지원하지 않습니다. 크롬이나 엣지에서 열어 주세요.</span>' :
+      !fileSync.handle ? '<span class="text-slate-500">연결된 파일이 없습니다.</span>' :
+      fileSync.perm === 'granted' ? `<span class="text-green-700"><i class="fa-solid fa-circle-check mr-1"></i><b>${esc(fileSync.handle.name)}</b> 에 자동 저장 중 · 마지막 저장 ${fmtTime(c.lastFileSave)}</span>` :
+      `<span class="text-amber-700"><b>${esc(fileSync.handle.name)}</b> · 파일 접근 허용이 필요합니다.</span>`;
+
+    v.innerHTML = `
+      <div class="fade-in max-w-3xl mx-auto space-y-6">
+
+        <div class="card bg-primary-soft/40 border-blue-200">
+          <h3 class="card-title"><i class="fa-solid fa-cloud text-primary"></i>구글 스프레드시트 실시간 동기화</h3>
+          <p class="text-sm text-slate-600 mt-1">구글 Apps Script로 발급받은 웹 앱 URL과 보안 토큰을 입력하면, 데이터가 구글 시트에 자동으로 저장됩니다.</p>
+          <form id="gas-form" class="mt-4 space-y-3">
+            <div><label class="label">웹 앱 URL</label><input id="gas-url" class="input" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.gasUrl)}"></div>
+            <div><label class="label">보안 토큰</label>
+              <div class="flex gap-2"><input id="gas-token" type="password" class="input" placeholder="initSetup 실행 로그에 나온 토큰" value="${esc(c.gasToken)}">
+              <button type="button" class="btn-ghost shrink-0" onclick="const t=$('#gas-token'); t.type=t.type==='password'?'text':'password'"><i class="fa-solid fa-eye"></i></button></div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="submit" class="btn-primary"><i class="fa-solid fa-link"></i>연동하기</button>
+              ${gas.enabled() ? `
+                <button type="button" class="btn-outline" onclick="app.manualSync()"><i class="fa-solid fa-rotate"></i>지금 동기화</button>
+                <button type="button" class="btn-outline" onclick="app.openSheetBackups()"><i class="fa-solid fa-clock-rotate-left"></i>시트 백업에서 복원</button>
+                <button type="button" class="btn-danger" onclick="app.disconnectGas()">연동 해제</button>` : ''}
+            </div>
+            <p class="text-sm">${gasLine}</p>
+          </form>
+          <details class="mt-4 bg-white rounded-lg border border-blue-100 px-4 py-3">
+            <summary class="text-sm font-semibold cursor-pointer text-primary"><i class="fa-solid fa-chevron-right chev text-xs mr-1 transition-transform"></i>처음 설정하는 방법</summary>
+            <ol class="list-decimal pl-5 mt-3 space-y-1.5 text-sm text-slate-600">
+              <li>구글 드라이브에서 <b>새 스프레드시트</b>를 만들고, 메뉴 <b>확장 프로그램 → Apps Script</b>를 엽니다.</li>
+              <li>기존 코드를 모두 지우고 함께 드린 <b>Code.gs</b> 내용을 붙여넣은 뒤 저장합니다.</li>
+              <li>위쪽 함수 선택에서 <b>initSetup</b>을 고르고 <b>실행</b> → 권한을 허용합니다. 아래 <b>실행 로그</b>에 나온 <b>보안 토큰</b>을 복사합니다.</li>
+              <li><b>배포 → 새 배포</b> → 유형 <b>웹 앱</b>, 실행 사용자 <b>나</b>, 액세스 권한 <b>모든 사용자</b>로 배포하고 <b>웹 앱 URL</b>을 복사합니다.</li>
+              <li>이 화면에 URL과 토큰을 붙여넣고 <b>[연동하기]</b>를 누릅니다.</li>
+            </ol>
+            <p class="text-xs text-slate-500 mt-3">※ 다른 PC에서도 같은 URL·토큰을 입력하면 같은 데이터를 함께 씁니다. 토큰은 비밀번호처럼 다른 사람에게 알려 주지 마세요.</p>
+          </details>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title"><i class="fa-solid fa-hard-drive text-slate-600"></i>PC 저장 파일 (자동 저장)</h3>
+          <p class="text-sm text-slate-600 mt-1">내 컴퓨터의 JSON 파일 하나에 변경 내용을 자동으로 저장합니다. OneDrive 폴더에 두면 클라우드 백업도 함께 됩니다.</p>
+          <p class="text-sm mt-3">${fileLine}</p>
+          ${fileSync.supported ? `
+          <div class="flex flex-wrap gap-2 mt-4">
+            ${fileSync.handle && fileSync.perm !== 'granted' ? '<button class="btn-primary" onclick="fileSync.requestIfNeeded().then(()=>app.render())"><i class="fa-solid fa-unlock"></i>파일 접근 허용</button>' : ''}
+            <button class="btn-outline" onclick="fileSync.create()"><i class="fa-solid fa-file-circle-plus"></i>새 저장 파일 만들기</button>
+            <button class="btn-outline" onclick="fileSync.open()"><i class="fa-solid fa-folder-open"></i>기존 파일 연결</button>
+            ${fileSync.handle ? '<button class="btn-danger" onclick="fileSync.disconnect()">연결 해제</button>' : ''}
+          </div>
+          <p class="text-xs text-slate-400 mt-3">※ 브라우저 보안 때문에, 컴퓨터를 다시 켠 뒤에는 잠금 해제할 때 "파일 접근 허용" 창이 한 번 뜰 수 있어요.</p>` : ''}
+        </div>
+
+        <div class="card">
+          <h3 class="card-title"><i class="fa-solid fa-database text-primary"></i>오프라인 데이터 백업 및 복원 (.json)</h3>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
+            <button class="btn-outline py-3" onclick="app.downloadJson()"><i class="fa-solid fa-download"></i>로컬 백업하기 (.json)</button>
+            <label class="btn-outline py-3"><i class="fa-solid fa-upload"></i>로컬 복원하기 (.json)<input type="file" accept=".json,application/json" class="hidden" onchange="app.restoreJson(event)"></label>
+            <button class="btn-outline py-3" onclick="app.downloadRecordsExcel()"><i class="fa-solid fa-file-excel"></i>상담 기록 엑셀로 받기</button>
+            ${prev ? `<button class="btn-ghost py-3" onclick="app.restorePrev()" title="${esc(prev.label || '')}"><i class="fa-solid fa-rotate-left"></i>직전 데이터로 되돌리기 (${fmtTime(prev.savedAt)})</button>` : ''}
+          </div>
+          <p class="text-xs text-slate-400 mt-3">※ 마지막 수정: ${fmtTime(store.data.updatedAt)} · 학생 ${store.data.students.length}명 · 상담 기록 ${store.data.records.length}건 · 계획 ${store.data.plans.length}개</p>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title"><i class="fa-solid fa-shield-halved text-primary"></i>보안 설정 (PIN 변경)</h3>
+          <form id="pin-form" class="mt-4 space-y-3" autocomplete="off">
+            <div class="sm:w-1/2"><label class="label">현재 PIN</label><input id="pin-cur" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="••••••"></div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div><label class="label">새 PIN (숫자 6~8자리)</label><input id="pin-new" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="••••••"></div>
+              <div><label class="label">새 PIN 확인</label><input id="pin-new2" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="••••••"></div>
+            </div>
+            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>PIN 번호 변경</button>
+          </form>
+          <div class="border-t border-slate-100 mt-5 pt-4 flex flex-wrap items-center gap-3">
+            <label class="text-sm font-medium text-slate-700">자동 잠금</label>
+            <select class="input w-auto" onchange="store.data.settings.autoLockMin=Number(this.value); commit(); toast('자동 잠금 시간을 바꿨습니다.')">
+              ${[[0, '사용 안 함'], [5, '5분 동안 사용하지 않으면'], [10, '10분 동안 사용하지 않으면'], [30, '30분 동안 사용하지 않으면'], [60, '1시간 동안 사용하지 않으면']].map(([n, l]) => `<option value="${n}" ${Number(store.data.settings.autoLockMin) === n ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+          <p class="text-xs text-slate-400 mt-3">※ PIN은 화면 잠금용입니다. 데이터는 암호화되어 있지 않으므로 PC 로그인 암호·디스크 암호화(BitLocker)와 함께 쓰세요. 변경한 PIN은 이 PC·PC 파일·구글 시트에 함께 저장됩니다. 잊으면 복구할 수 없습니다.</p>
+        </div>
+      </div>`;
+    $('#gas-form').addEventListener('submit', e => this.connectGas(e));
+    $('#pin-form').addEventListener('submit', e => this.changePin(e));
+    document.querySelectorAll('#pin-form .pin-input').forEach(i => i.addEventListener('input', () => { i.value = i.value.replace(/\D/g, '').slice(0, 8); }));
+  },
+
+  async connectGas(e) {
+    e.preventDefault();
+    const url = $('#gas-url').value.trim();
+    const token = $('#gas-token').value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) return toast('웹 앱 URL은 https://script.google.com/ 으로 시작해야 합니다.', 'error');
+    if (!token) return toast('보안 토큰을 입력해 주세요.', 'error');
+    const changed = url !== store.config.gasUrl || token !== store.config.gasToken;
+    store.config.gasUrl = url;
+    store.config.gasToken = token;
+    if (changed) store.config.gasBase = 0;
+    store.saveConfig();
+    gas.ready = false;
+    toast('구글 시트에 연결하는 중입니다…', 'info');
+    try { await gas.call('ping'); }
+    catch (err) { gas.setState('error', err.message); this.render(); return toast('연결 실패: ' + err.message, 'error'); }
+    const ok = await gas.pull({ interactive: true });
+    this.render();
+    if (ok) toast('구글 시트와 연동되었습니다.');
+  },
+
+  async manualSync() {
+    if (!gas.enabled()) return;
+    gas.ready = false;
+    const ok = await gas.pull({ interactive: true });
+    this.render();
+    toast(ok ? '동기화를 마쳤습니다.' : '동기화하지 못했습니다: ' + gas.lastError, ok ? 'success' : 'error');
+  },
+
+  disconnectGas() {
+    if (!confirm('이 PC에서 구글 시트 연동을 해제할까요?\n(시트에 저장된 데이터는 그대로 남습니다)')) return;
+    Object.assign(store.config, { gasUrl: '', gasToken: '', gasBase: 0, lastGasSync: 0 });
+    store.saveConfig();
+    gas.ready = false;
+    gas.setState('off');
+    this.render();
+  },
+
+  async openSheetBackups() {
+    toast('시트 백업 목록을 불러오는 중…', 'info');
+    let list;
+    try { list = (await gas.call('listBackups')).backups || []; }
+    catch (err) { return toast('백업 목록을 불러오지 못했습니다: ' + err.message, 'error'); }
+    this.openModal(`
+      <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 fade-in max-h-[90vh] flex flex-col">
+        <h3 class="text-lg font-bold mb-1">시트 백업에서 복원</h3>
+        <p class="text-sm text-slate-500 mb-4">시트의 "_백업" 탭에 자동으로 쌓인 이전 데이터입니다. 고른 시점의 데이터로 되돌립니다.</p>
+        <div class="overflow-y-auto flex-1 space-y-2">
+          ${list.length ? list.map(b => `
+            <button class="w-full text-left border border-slate-200 rounded-lg px-4 py-3 hover:border-primary hover:bg-primary-soft/40" onclick="app.restoreSheetBackup(${Number(b.row)}, '${esc(b.time)}')">
+              <div class="font-semibold text-sm">${esc(b.time)}</div>
+              <div class="text-xs text-slate-500">${esc(b.reason)} · 학생 ${esc(b.students)}명 · 기록 ${esc(b.records)}건</div>
+            </button>`).join('') : '<p class="text-center text-slate-400 py-8">아직 백업이 없습니다.</p>'}
+        </div>
+        <div class="flex justify-end pt-4"><button class="btn-ghost" onclick="app.closeModal()">닫기</button></div>
+      </div>`);
+  },
+
+  async restoreSheetBackup(row, time) {
+    if (!confirm(`${time} 시점의 데이터로 되돌릴까요?\n현재 데이터는 "직전 데이터"로 보관됩니다.`)) return;
+    try {
+      const r = await gas.call('getBackup', { row, time });
+      const nd = normalizeData(r.data);
+      if (!nd) throw new Error('백업 데이터 형식 오류');
+      if (!nd.pinHash) { nd.pinHash = store.data.pinHash; nd.pinIsDefault = store.data.pinIsDefault; }
+      adoptData(nd, '시트 백업');
+      commit();
+      this.closeModal();
+      this.render();
+      toast('백업 데이터로 복원했습니다.');
+    } catch (err) { toast('복원하지 못했습니다: ' + err.message, 'error'); }
+  },
+
+  changePin(e) {
+    e.preventDefault();
+    const cur = $('#pin-cur').value, n1 = $('#pin-new').value, n2 = $('#pin-new2').value;
+    if (!verifyPin(cur, store.data.pinHash)) return toast('현재 PIN이 일치하지 않습니다.', 'error');
+    const bad = pinProblem(n1); if (bad) return toast(bad, 'error');
+    if (n1 !== n2) return toast('새 PIN과 확인 값이 다릅니다.', 'error');
+    store.data.pinHash = hashPin(n1);
+    store.data.pinIsDefault = false;
+    commit();
+    e.target.reset();
+    this.refreshLockHint();
+    toast('PIN 번호를 변경했습니다.');
+  },
+
+  downloadJson() {
+    const blob = new Blob([JSON.stringify(store.data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `학생상담_백업_${todayStr()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast('백업 파일을 내려받았습니다.');
+  },
+
+  restoreJson(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      let nd = null;
+      try { nd = normalizeData(JSON.parse(reader.result)); } catch (err) {}
+      if (!nd) return toast('올바른 백업 파일이 아닙니다.', 'error');
+      if (!confirm(`백업 파일(학생 ${nd.students.length}명, 기록 ${nd.records.length}건, 계획 ${nd.plans.length}개)로 현재 데이터를 바꿀까요?\n\n현재 데이터는 "직전 데이터"로 보관되어 되돌릴 수 있습니다.`)) return;
+      if (!nd.pinHash) { nd.pinHash = store.data.pinHash; nd.pinIsDefault = store.data.pinIsDefault; }
+      adoptData(nd, 'JSON 백업 파일');
+      commit();
+      toast('백업 파일로 복원했습니다.');
+    };
+    reader.readAsText(file);
+  },
+
+  restorePrev() {
+    const prev = store.getPrev();
+    if (!prev) return;
+    const nd = normalizeData(prev.data);
+    if (!nd || !confirm(`${fmtTime(prev.savedAt)}에 보관한 데이터(학생 ${nd.students.length}명, 기록 ${nd.records.length}건)로 되돌릴까요?`)) return;
+    adoptData(nd, '직전 데이터');
+    commit();
+    toast('직전 데이터로 되돌렸습니다.');
+  },
+
+  downloadRecordsExcel() {
+    if (typeof XLSX === 'undefined') return toast('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.', 'error');
+    if (!store.data.records.length) return toast('내려받을 상담 기록이 없습니다.', 'error');
+    const rows = [...store.data.records].sort((a, b) => a.date.localeCompare(b.date)).map(r => {
+      const s = stuById(r.studentId);
+      return { '날짜': r.date, '반': s ? s.cls : '', '번호': s ? (s.number || '') : '', '이름': recordName(r), '분야': r.category, '상담 내용': r.content };
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    ws['!cols'] = [{ wch: 12 }, { wch: 5 }, { wch: 5 }, { wch: 10 }, { wch: 8 }, { wch: 80 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '상담기록');
+    XLSX.writeFile(wb, `학생상담기록_${todayStr()}.xlsx`);
+    toast('상담 기록을 엑셀로 내려받았습니다.');
+  },
+
+  /* ---------- 모달 ---------- */
+  openModal(html) {
+    const root = $('#modal-root');
+    root.innerHTML = html;
+    root.classList.remove('hidden');
+    root.classList.add('flex');
+  },
+  closeModal() {
+    const root = $('#modal-root');
+    root.classList.add('hidden');
+    root.classList.remove('flex');
+    root.innerHTML = '';
+  }
+};
+
+/* 웹 주소(https://…)로 열었을 때는 입력·저장을 막고 다운로드를 안내한다. (내 컴퓨터의 파일로 열 때와 localhost만 허용)
+   웹 주소에서 쓰면 같은 사이트의 다른 페이지와 브라우저 저장 공간을 함께 쓰게 되어 학생 정보가 안전하지 않다. */
+const WEB_HOSTED = /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+function showWebBlock() {
+  document.title = '다운로드해서 쓰세요';
+  document.body.innerHTML = `
+    <section class="min-h-screen flex items-center justify-center px-4">
+      <div class="w-full max-w-lg text-center bg-white rounded-xl border border-slate-200 shadow-sm p-8">
+        <div class="w-20 h-20 mx-auto rounded-full bg-primary-soft flex items-center justify-center mb-6">
+          <i class="fa-solid fa-download text-3xl text-primary"></i>
+        </div>
+        <h1 class="text-2xl font-bold mb-3">다운로드해서 쓰세요</h1>
+        <p class="text-slate-700 text-sm leading-relaxed">이 앱은 학생 상담 정보를 다루므로 <b>웹 주소에서는 쓸 수 없습니다.</b><br>
+        파일을 내 컴퓨터에 내려받은 뒤, 내려받은 파일을 더블클릭해서 여세요.</p>
+        <p class="text-slate-500 text-xs mt-4 leading-relaxed">웹 주소에서 입력한 정보는 같은 사이트의 다른 페이지와 브라우저 저장 공간을 함께 쓰게 되어 안전하지 않습니다.<br>
+        이 화면에서는 입력과 저장이 막혀 있습니다.</p>
+        <p class="text-xs text-slate-300 mt-6">v${APP_VERSION} · ${APP_DATE}</p>
+      </div>
+    </section>`;
+}
+window.addEventListener('DOMContentLoaded', () => { if (WEB_HOSTED) showWebBlock(); else app.boot(); });
+</script>
+</body>
+</html>

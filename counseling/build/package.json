@@ -1,0 +1,13 @@
+{
+  "name": "counseling-app-build",
+  "private": true,
+  "version": "1.2.0",
+  "description": "학생 상담 관리 앱 조립 도구(라이브러리를 한 파일에 내장)",
+  "license": "MIT",
+  "devDependencies": {
+    "@fortawesome/fontawesome-free": "6.5.1",
+    "chart.js": "4.4.1",
+    "tailwindcss": "3.4.16",
+    "xlsx": "0.18.5"
+  }
+}
