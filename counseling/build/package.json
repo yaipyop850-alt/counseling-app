@@ -1,7 +1,7 @@
 {
   "name": "counseling-app-build",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "학생 상담 관리 앱 조립 도구(라이브러리를 한 파일에 내장)",
   "license": "MIT",
   "devDependencies": {

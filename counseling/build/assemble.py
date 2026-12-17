@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """상담기록 앱 조립: template.html + 라이브러리 → 한 개의 HTML.
-사용: cd counseling/build && npm install && python3 assemble.py ../상담기록앱_v1.2.0_2026-12-17.html
+사용: cd counseling/build && npm install && python3 assemble.py ../상담기록앱_v1.3.0_2026-12-17.html
 앱을 고칠 때는 template.html을 고친 뒤 이 스크립트를 실행한다(버전은 template.html 안의 APP_VERSION·화면 표기 3곳을 함께 올린다)."""
 import re, sys, base64, subprocess, pathlib
 
