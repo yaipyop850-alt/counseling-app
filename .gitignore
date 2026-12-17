@@ -1,0 +1,12 @@
+# 학생 자료·백업이 실수로 올라가지 않도록 막습니다.
+*.xlsx
+*.xls
+*.csv
+*.pdf
+*.hwp
+*.hwpx
+*.docx
+*.zip
+# 상담기록 앱의 백업·저장 파일(JSON)
+*.json
+!package.json
