@@ -3,70 +3,264 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>학생 상담 관리</title>
+<title>상담 기록</title>
+<script>
+/* ===== 설정 블록: 다른 학급·용도로 쓸 때는 여기만 고친다 ===== */
+const APP_CONF = {
+  name: '상담 기록',                                // 화면에 보이는 앱 이름
+  version: '1.4.0', date: '2026-12-22',             // 버전 표기(모든 화면이 이 값을 쓴다)
+  categories: ['생활', '학업', '진로', '기타'],      // 상담 분야
+  missingDays: 60                                   // 상담한 지 며칠이 지나면 '오래된 학생'으로 볼지(30·45·60·90·120)
+};
+/* 밝은/어두운 화면: 처음에는 기기 설정을 따르고, 직접 고르면 이 기기에 기억한다 */
+const THEME_KEY = 'counsel_app_theme';
+(() => {
+  let t = null;
+  try { t = localStorage.getItem(THEME_KEY); } catch (e) {}
+  document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+})();
+</script>
 %%HEAD%%
 <style>
-  body { font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; background: #f8f9fa; }
+  :root { --bg:#1a1d27; --fg:#e8ebf5; --tile:#262c40; --edge:rgba(255,255,255,.1); --muted:#a3aac1; --pill:#2c3249; --row:#21263a; --line:#6b7391; --on:#e8ebf5; --onfg:#1a1d27; --field:#141721; --focus:#ffd257;
+    --yellow:#f3c63f; --teal:#62d3db; --coral:#ff9f86; --violet:#bdb3ff; --fill:#9b8cf2; --onfill:#17123a; --hh:0px; color-scheme: dark; }
+  :root[data-theme="light"] { --bg:#f3f4f8; --fg:#14161e; --tile:#fff; --edge:#b8bece; --muted:#545a6d; --pill:#e2e5ee; --row:#fff; --line:#80869a; --on:#14161e; --onfg:#fff; --field:#fff; --focus:#0b57d0;
+    --yellow:#735400; --teal:#0b6870; --coral:#a3371a; --violet:#5340bf; color-scheme: light; }
+  body { font-family: Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif; background: var(--bg); color: var(--fg); font-size: 18px; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  ::placeholder { color: var(--muted); opacity: 1; }
+  input[type=radio], input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--fill); }
+  select { appearance: none; -webkit-appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d86a3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 9.500L12 16l6.500-6.500'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; background-size: 20px; }
+  select.input { padding-right: 42px; }
+  summary { display: flex; align-items: center; gap: 6px; min-height: 44px; }
   .pin-input { -webkit-text-security: disc; letter-spacing: 1em; text-indent: 1em; }
   .shake { animation: shake .35s; }
   @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-8px)} 75%{transform:translateX(8px)} }
-  .fade-in { animation: fadeIn .2s ease-out; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .cal-cell { min-height: 92px; }
-  ::-webkit-scrollbar { width: 8px; height: 8px; }
-  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
   ::-webkit-scrollbar-track { background: transparent; }
   details > summary { list-style: none; }
   details > summary::-webkit-details-marker { display: none; }
   details[open] .chev { transform: rotate(90deg); }
+
+  /* 선 아이콘 */
+  .ic { display: inline-block; width: 1.3em; height: 1.3em; flex: none; vertical-align: -.28em; background: currentColor; -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+  .ic-spin { animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ic-pen{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4L19 9l-4-4L4 16zM13.500 6.500l4 4'/%3E%3C/svg%3E")}
+  .ic-trash{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7h14M9.500 7V4.500h5V7M7 7l1 13h8l1-13M10.500 11v5M13.500 11v5'/%3E%3C/svg%3E")}
+  .ic-lock{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='10.500' width='14' height='10' rx='2'/%3E%3Cpath d='M8 10.500V8a4 4 0 018 0v2.500'/%3E%3C/svg%3E")}
+  .ic-unlock{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='10.500' width='14' height='10' rx='2'/%3E%3Cpath d='M8 10.500V8a4 4 0 017.500-2'/%3E%3C/svg%3E")}
+  .ic-sun{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='4'/%3E%3Cpath d='M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400'/%3E%3C/svg%3E")}
+  .ic-back{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14.5 5.500L8 12l6.500 6.500'/%3E%3C/svg%3E")}
+  .ic-next{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9.500 5.500L16 12l-6.500 6.500'/%3E%3C/svg%3E")}
+  .ic-down{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.500 9.500L12 16l6.500-6.500'/%3E%3C/svg%3E")}
+  .ic-search{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='10.500' cy='10.500' r='6.500'/%3E%3Cpath d='M20 20l-4.800-4.800'/%3E%3C/svg%3E")}
+  .ic-plus{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E")}
+  .ic-ok{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.500l4.500 4.500L19 7.500'/%3E%3C/svg%3E")}
+  .ic-okc{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.500'/%3E%3Cpath d='M8.500 12.300l2.500 2.500 4.500-5'/%3E%3C/svg%3E")}
+  .ic-download{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7.5 10.5L12 15l4.500-4.500M5 15v5h14v-5'/%3E%3C/svg%3E")}
+  .ic-upload{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V4M7.500 8.500L12 4l4.500 4.500M5 15v5h14v-5'/%3E%3C/svg%3E")}
+  .ic-doc{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6'/%3E%3C/svg%3E")}
+  .ic-grid{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='2'/%3E%3Cpath d='M4 10h16M4 15h16M10 4v16'/%3E%3C/svg%3E")}
+  .ic-history{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12a7 7 0 102.200-5.100M4.500 3.500v4h4M12 8.500V12l2.500 1.500'/%3E%3C/svg%3E")}
+  .ic-note{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3' width='14' height='18' rx='2'/%3E%3Cpath d='M9 3v18M12 8h4M12 12h4'/%3E%3C/svg%3E")}
+  .ic-cloud{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 18a4 4 0 01-.6-7.950A5.500 5.500 0 0117 9.500a4.200 4.200 0 01.5 8.500z'/%3E%3C/svg%3E")}
+  .ic-compare{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h14M14.500 4.500L18 8l-3.500 3.500M20 16H6M9.500 12.500L6 16l3.500 3.500'/%3E%3C/svg%3E")}
+  .ic-merge{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 4v4c0 4 6 4 6 8v4M18 4v4c0 4-6 4-6 8M9 17.500l3 3 3-3'/%3E%3C/svg%3E")}
+  .ic-warn{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4.500L21 19.500H3zM12 10v4.500M12 17h.01'/%3E%3C/svg%3E")}
+  .ic-info{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.500'/%3E%3Cpath d='M12 11.500v4.500M12 8h.01'/%3E%3C/svg%3E")}
+  .ic-user{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='3.800'/%3E%3Cpath d='M4.500 20c0-4 3.300-6.500 7.500-6.500s7.500 2.500 7.500 6.500'/%3E%3C/svg%3E")}
+  .ic-people{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.200'/%3E%3Cpath d='M3 19c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500M16 5.200a3 3 0 010 5.600M18 14c2 .8 3 2.600 3 5'/%3E%3C/svg%3E")}
+  .ic-eye{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.500 12c2.500-4.500 5.700-6.500 9.500-6.500s7 2 9.500 6.500c-2.500 4.500-5.700 6.500-9.500 6.500s-7-2-9.500-6.500z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E")}
+  .ic-link{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 14a4 4 0 005.700 0l3-3a4 4 0 00-5.700-5.700l-1 1M14 10a4 4 0 00-5.700 0l-3 3a4 4 0 005.700 5.700l1-1'/%3E%3C/svg%3E")}
+  .ic-again{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 12a7 7 0 11-2.200-5.100M19.500 3.500v4h-4'/%3E%3C/svg%3E")}
+  .ic-folder{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6.500A1.500 1.500 0 014.500 5H9l2 2.500h8.500A1.500 1.500 0 0121 9v9a1.500 1.500 0 01-1.500 1.500h-15A1.500 1.500 0 013 18z'/%3E%3C/svg%3E")}
+  .ic-database{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='6' rx='7.500' ry='3'/%3E%3Cpath d='M4.500 6v12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3V6M4.500 12c0 1.700 3.400 3 7.500 3s7.500-1.300 7.500-3'/%3E%3C/svg%3E")}
+  .ic-shield{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM9 12l2 2 4-4'/%3E%3C/svg%3E")}
+  .ic-x{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")}
+  .ic-calendar{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='15' rx='2'/%3E%3Cpath d='M4 10h16M8 3v4M16 3v4'/%3E%3C/svg%3E")}
+  .ic-bars{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h16M7 17v-5M12 17V7M17 17V9'/%3E%3C/svg%3E")}
+  .ic-gear{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h9M18 7h2M4 17h2M11 17h9'/%3E%3Ccircle cx='15.500' cy='7' r='2.500'/%3E%3Ccircle cx='8.500' cy='17' r='2.500'/%3E%3C/svg%3E")}
+  .ic-sort{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10l4-4 4 4M8 14l4 4 4-4'/%3E%3C/svg%3E")}
+  .ic-sortup{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 14.500L12 9l5 5.500'/%3E%3C/svg%3E")}
+  .ic-sortdown{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9.500l5 5.500 5-5.500'/%3E%3C/svg%3E")}
+  .ic-monitor{--i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='12' rx='2'/%3E%3Cpath d='M8.500 20h7M12 16v4'/%3E%3C/svg%3E")}
+
+  /* 머리말과 메뉴 */
+  .wrap { width: 100%; max-width: 1400px; margin: 0 auto; padding-left: 32px; padding-right: 32px; }
+  #top { position: sticky; top: 0; z-index: 30; background: var(--bg); }
+  .bar { display: flex; align-items: center; gap: 12px; padding-top: 20px; padding-bottom: 16px; }
+  .bar h1 { font-size: 24px; font-weight: 700; white-space: nowrap; margin-right: 10px; }
+  .pillb { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 44px; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--pill); font-size: 16px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+  .pillb.o { padding: 0; }
+  .pillb[aria-pressed="true"] { background: var(--on); color: var(--onfg); }
+  .pillb .ic { width: 20px; height: 20px; }
+  #tabs { display: flex; gap: 4px; }
+  #tabs button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 999px; font-size: 16px; font-weight: 500; white-space: nowrap; }
+  #tabs button:hover { background: var(--pill); }
+  #tabs button[aria-current] { background: var(--on); color: var(--onfg); }
+  #tabs .ic, #tabs .s { display: none; }
+  #save-status { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 8px; margin-left: auto; font-size: 16px; }
+  .sv { display: inline-flex; align-items: center; gap: 6px; }
+  button.sv { min-height: 44px; padding: 0 14px; border-radius: 999px; background: var(--pill); font-weight: 600; }
+  #view { flex: 1; padding-top: 12px; padding-bottom: 40px; }
+  .ver { font-size: 14px; color: var(--muted); }
+
+  /* 오늘 */
+  .today { display: grid; grid-template-columns: 236px minmax(0, 1fr) 300px; gap: 28px; align-items: start; }
+  .side { display: flex; flex-direction: column; gap: 14px; }
+  .h { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; min-height: 44px; margin-bottom: 12px; }
+  .h h2 { font-size: 19px; font-weight: 700; }
+  .wtile { aspect-ratio: 1; width: 100%; border-radius: 18px; padding: 18px; background: var(--fill); color: var(--onfill); display: flex; flex-direction: column; justify-content: space-between; text-align: left; }
+  .wtile .ic { width: 46px; height: 46px; }
+  .wtile b { display: block; font-size: 23px; font-weight: 700; line-height: 1.2; }
+  .wtile small { display: block; font-size: 16px; margin-top: 5px; }
+  .box { display: block; width: 100%; text-align: left; border-radius: 14px; padding: 14px 16px; background: var(--row); border: 1px solid var(--edge); }
+  .box.r { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 58px; font-weight: 600; }
+  .box.r .hs { color: inherit; font: inherit; }
+  .box.r > span { color: var(--muted); font-size: 16px; font-weight: 400; white-space: nowrap; }
+  .box[aria-pressed="true"] { background: var(--on); color: var(--onfg); }
+  .box[aria-pressed="true"] > span { color: inherit; }
+  button.box:hover { border-color: var(--line); }
+  .track { display: block; height: 8px; border-radius: 9px; background: var(--pill); overflow: hidden; }
+  .track i { display: block; height: 100%; background: var(--fill); }
+  .stus { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 10px; }
+  .stu { min-width: 0; text-align: left; border-radius: 14px; padding: 10px 12px; background: var(--tile); box-shadow: inset 0 0 0 1px var(--edge); line-height: 1.35; }
+  .stu:hover { box-shadow: inset 0 0 0 1px var(--line); }
+  .stu span { display: block; font-size: 15px; color: var(--muted); }
+  .stu b { display: block; font-size: 18px; font-weight: 700; word-break: break-all; }
+  .stu.no { background: transparent; box-shadow: inset 0 0 0 2px var(--coral); }
+  .stu.no span:last-child { color: var(--coral); font-weight: 700; }
+  .rr { margin-bottom: 10px; }
+  .rr div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .rr b { font-size: 18px; }
+  .rr em { font-style: normal; font-size: 15px; color: var(--muted); white-space: nowrap; }
+  .rr p { font-size: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cat { color: var(--violet); font-weight: 700; white-space: nowrap; }
+
+  /* 상담 기록 모두 보기 */
+  .rec { display: grid; grid-template-columns: 150px 120px 52px minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; padding: 10px 8px 10px 16px; border-bottom: 1px solid var(--edge); }
+  .rec:last-child { border-bottom: 0; }
+
+  /* 쓰기 화면 */
+  .write { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 40px; align-items: start; padding-top: 12px; padding-bottom: 32px; }
+  .write form { display: flex; flex-direction: column; gap: 14px; }
+  .wh { display: flex; align-items: center; gap: 12px; }
+  .wh select { flex: 1; min-width: 0; min-height: 60px; font-size: 24px; font-weight: 700; }
+  .wh input { width: 200px; min-height: 60px; font-weight: 600; }
+  .cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 10px; }
+  .cats button { min-height: 58px; border-radius: 14px; background: var(--tile); box-shadow: inset 0 0 0 1px var(--edge); font-weight: 600; }
+  .cats button[aria-pressed="true"] { background: var(--on); color: var(--onfg); box-shadow: none; }
+  .write textarea { min-height: 300px; padding: 16px 18px; border-radius: 16px; line-height: 1.6; resize: vertical; }
+  .wf { display: flex; align-items: center; gap: 12px; }
+  .wf > :first-child { margin-right: auto; }
+  .wf p { font-size: 16px; color: var(--muted); }
+  .wf .btn-primary, .wf .btn-ghost { min-height: 58px; border-radius: 16px; font-size: 20px; font-weight: 700; padding: 0 28px; }
+  .wf .btn-primary { min-width: 200px; }
+  .past .box { margin-bottom: 12px; }
+  .past .box p { white-space: pre-line; font-size: 17px; line-height: 1.5; }
+
+  /* 창: 보통은 가운데 창, 쓰기 화면은 머리말 아래를 채운다 */
+  #modal-root.page { top: var(--hh); background: var(--bg); display: block; padding: 0; overflow-y: auto; }
+  body.writing { overflow: hidden; }
+
+  .xs { display: none; }   /* 좁은 화면에서만 보이는 것 (.hs는 그 반대) */
+
+  /* 달력 */
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .cal-cell { min-height: 104px; min-width: 0; }
+  .cal-rec { display: block; width: 100%; font-size: 14px; line-height: 1.3; padding: 3px 6px; border-radius: 7px; background: var(--pill); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  @media (max-width: 1160px) {
+    .today { grid-template-columns: 220px minmax(0, 1fr); }
+    .today > :last-child { grid-column: 1 / -1; }
+    .write { grid-template-columns: minmax(0, 1fr) 320px; gap: 28px; }
+  }
+  /* 좁은 화면: 메뉴를 아래로 내리고 저장 상태는 이름 밑에 둔다 */
+  @media (max-width: 900px) {
+    .wrap { padding-left: 16px; padding-right: 16px; }
+    .bar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 8px; padding-top: 12px; padding-bottom: 10px; }
+    .bar h1 { grid-column: 1; grid-row: 1; font-size: 22px; line-height: 1.2; margin: 0; }
+    #save-status { grid-column: 1; grid-row: 2; justify-content: flex-start; margin: 0; font-size: 15px; }
+    #save-status:has(button) { grid-column: 1 / -1; margin-top: 6px; }
+    .bar > .pillb { grid-row: 1 / span 2; grid-column: 3; } .bar > .lk { grid-column: 2; }
+    #save-status:has(button) ~ .pillb { grid-row: 1; }
+    .lk { padding: 0; } .lk span { display: none; }
+    #tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: var(--row); border-top: 1px solid var(--edge); padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); }
+    #tabs button { flex-direction: column; gap: 2px; min-height: 60px; padding: 0; font-size: 15px; color: var(--muted); }
+    #tabs button:hover { background: none; }
+    #tabs button[aria-current] { background: none; color: var(--violet); font-weight: 700; }
+    #tabs .ic { display: block; width: 24px; height: 24px; }
+    #tabs .s { display: block; } #tabs .l { display: none; }
+    body.writing #tabs { visibility: hidden; }
+    #view { padding-top: 8px; padding-bottom: 96px; }
+    .write { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  }
+  @media (max-width: 700px) {
+    .today { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+    .side { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .side > :not(.half) { grid-column: 1 / -1; }
+    .side .half { padding: 10px 12px; font-size: 16px; }
+    .wtile { aspect-ratio: auto; min-height: 64px; flex-direction: row; justify-content: center; align-items: center; gap: 12px; padding: 10px; }
+    .wtile .ic { width: 24px; height: 24px; } .wtile b { font-size: 20px; } .wtile small { display: none; }
+    .stus { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .stu { padding: 8px 9px; } .stu b { font-size: 17px; }
+    .rec { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 6px 10px 14px; }
+    .rec .rd { grid-area: 1 / 1; } .rec .ra { grid-area: 1 / 2 / span 2; align-self: start; } .rec .rn { grid-area: 2 / 1; } .rec .rk { grid-area: 3 / 1; } .rec .rc { grid-area: 4 / 1 / auto / span 2; }
+    .wh { flex-wrap: wrap; } .wh select { font-size: 20px; min-height: 52px; } .wh input { width: 100%; min-height: 52px; }
+    .cats button { min-height: 52px; } .write textarea { min-height: 200px; }
+    .wf { flex-wrap: wrap; } .wf > :first-child { width: 100%; }
+    .wf .btn-ghost { flex: 1; padding: 0 12px; } .wf .btn-primary { flex: 2; min-width: 0; }
+    .card { padding: 16px; }
+    .cal-cell { min-height: 76px; padding: 3px !important; }
+    .cal-rec { font-size: 14px; padding: 2px 1px; text-align: center; text-overflow: clip; letter-spacing: -.04em; }
+    .cal-plan { display: none; }
+    .td, .th { padding-left: 8px; padding-right: 4px; }
+    .hs { display: none !important; }
+    span.xs { display: block; }
+    th.xs { display: table-cell; }
+  }
 </style>
 </head>
-<body class="text-slate-800 min-h-screen">
+<body class="min-h-screen">
 
-<div id="toast-root" class="fixed top-4 right-4 z-[70] flex flex-col gap-2 pointer-events-none"></div>
-<div id="modal-root" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/40 p-4"></div>
+<div id="toast-root" class="fixed right-4 z-[70] flex flex-col gap-2 pointer-events-none" style="top:calc(var(--hh) + 12px)"></div>
+<div id="modal-root" class="fixed inset-0 z-[60] hidden items-center justify-center bg-scrim p-4"></div>
 
 <!-- ===================== 잠금 화면 ===================== -->
-<section id="lock-screen" class="min-h-screen flex items-center justify-center px-4">
+<section id="lock-screen" class="min-h-screen flex items-center justify-center px-4 py-8">
   <form id="lock-form" class="w-full max-w-sm text-center" autocomplete="off">
-    <div class="w-20 h-20 mx-auto rounded-full bg-primary-soft flex items-center justify-center mb-6">
-      <i class="fa-solid fa-lock text-3xl text-primary"></i>
-    </div>
-    <h1 class="text-2xl font-bold mb-3">시스템 잠금</h1>
-    <p id="pin-guide" class="text-slate-600 text-sm">PIN 번호를 입력해 주세요.</p>
-    <p id="pin-hint" class="text-primary text-sm mt-1 hidden">처음 사용합니다. 사용할 PIN(숫자 6~8자리)을 정해 주세요.</p>
-    <input id="pin-input" type="text" inputmode="numeric" maxlength="8" autocomplete="off"
-      class="pin-input mt-8 w-60 mx-auto block px-4 py-3 border-2 border-primary rounded-lg bg-slate-50 text-center text-2xl outline-none focus:ring-4 focus:ring-primary/20"
+    <i class="ic ic-lock text-4xl text-primary"></i>
+    <h1 class="text-2xl font-bold mt-5 mb-2" data-name></h1>
+    <p id="pin-guide" class="text-muted text-base">PIN 번호를 입력해 주세요.</p>
+    <p id="pin-hint" class="text-fg text-base mt-1 hidden">처음 사용합니다. 사용할 PIN(숫자 6~8자리)을 정해 주세요.</p>
+    <input id="pin-input" type="text" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN 번호"
+      class="pin-input mt-7 w-full max-w-[300px] mx-auto block px-4 min-h-[64px] border border-line rounded-lg bg-field text-center text-2xl"
       placeholder="••••••">
-    <input id="pin-input2" type="text" inputmode="numeric" maxlength="8" autocomplete="off"
-      class="pin-input mt-3 w-60 mx-auto hidden px-4 py-3 border-2 border-primary rounded-lg bg-slate-50 text-center text-2xl outline-none focus:ring-4 focus:ring-primary/20"
+    <input id="pin-input2" type="text" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN 번호 한 번 더"
+      class="pin-input mt-3 w-full max-w-[300px] mx-auto hidden px-4 min-h-[64px] border border-line rounded-lg bg-field text-center text-2xl"
       placeholder="한 번 더">
-    <button type="submit" id="lock-btn" class="btn-primary w-60 mt-4 py-3 text-base">잠금 해제</button>
-    <p id="lock-msg" class="text-sm text-red-500 mt-3 h-5"></p>
-    <p id="lock-status" class="text-xs text-slate-400 mt-4"></p>
-    <p class="text-xs text-slate-300 mt-6">v1.3.0 · 2026-12-17</p>
+    <button type="submit" id="lock-btn" class="btn-primary w-full max-w-[300px] mt-4 min-h-[58px] text-lg">잠금 해제</button>
+    <p id="lock-msg" role="alert" class="text-base text-coral mt-3 min-h-[28px]"></p>
+    <p id="lock-status" class="text-sm text-muted mt-3"></p>
+    <p class="ver mt-6" data-ver></p>
   </form>
 </section>
 
 <!-- ===================== 메인 앱 ===================== -->
 <div id="app" class="hidden min-h-screen flex-col">
-  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
-      <div class="flex items-center gap-2 min-w-0">
-        <i class="fa-solid fa-user-graduate text-primary text-xl"></i>
-        <span class="font-bold text-lg truncate">학생 상담 관리</span><span class="text-xs text-slate-400 hidden sm:inline">v1.3.0 · 2026-12-17</span>
-      </div>
-      <div class="flex items-center gap-2">
-        <div id="save-status" class="hidden md:flex items-center gap-1.5 text-xs"></div>
-        <button onclick="app.lock()" class="inline-flex items-center gap-2 rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary-soft transition">
-          <i class="fa-solid fa-lock text-slate-600"></i> 화면 잠그기
-        </button>
-      </div>
+  <header id="top">
+    <div class="wrap bar">
+      <h1 data-name></h1>
+      <nav id="tabs" aria-label="화면 고르기"></nav>
+      <div id="save-status" aria-live="polite"></div>
+      <button onclick="app.lock()" class="pillb lk" aria-label="화면 잠그기"><i class="ic ic-lock"></i><span>잠그기</span></button>
+      <button onclick="flipTheme()" class="pillb o" aria-label="밝은 화면과 어두운 화면 바꾸기"><i class="ic ic-sun"></i></button>
     </div>
-    <nav id="tabs" class="max-w-6xl mx-auto px-4 flex gap-1 overflow-x-auto"></nav>
   </header>
-  <main id="view" class="flex-1 max-w-6xl w-full mx-auto px-4 py-6"></main>
+  <main id="view" class="wrap"></main>
 </div>
 
 <script>
@@ -78,20 +272,17 @@
 const APP_KEY  = 'counsel_app_v2_data';    // 브라우저 저장소: 앱 데이터
 const CFG_KEY  = 'counsel_app_v2_config';  // 브라우저 저장소: 이 PC 전용 설정(시트 주소·토큰)
 const PREV_KEY = 'counsel_app_v2_prev';    // v1.2까지 쓰던 '직전 데이터' 사본(v1.3부터 보관 사본으로 옮김)
-const APP_VERSION = '1.3.0', APP_DATE = '2026-12-17';
+const APP_VERSION = APP_CONF.version, APP_DATE = APP_CONF.date;
 const LOCK_KEY = 'counsel_app_v2_lock';  // 잠금 시도 횟수(새로고침해도 유지)
-const CATEGORIES = ['생활', '학업', '진로', '기타'];
-const CAT_STYLE = {
-  '생활': 'bg-green-50 text-green-700 border-green-200',
-  '학업': 'bg-blue-50 text-blue-700 border-blue-200',
-  '진로': 'bg-purple-50 text-purple-700 border-purple-200',
-  '기타': 'bg-slate-100 text-slate-600 border-slate-200'
-};
-const TABS = [
-  ['dashboard', 'fa-chart-line', '상담 기록 대시보드'],
-  ['plans', 'fa-calendar-check', '상담 계획'],
-  ['students', 'fa-users-gear', '학생 명단 설정'],
-  ['settings', 'fa-gear', '시스템 설정']
+const CATEGORIES = APP_CONF.categories;
+// 화면 이름 → 메뉴. records(기록 모두 보기)는 '오늘'에, students·settings는 '명단과 설정'에 속한다.
+const TABS = ['dashboard', 'records', 'plans', 'stats', 'students', 'settings'];
+const NAV = [
+  // [여는 화면, 아이콘, 이름, 좁은 화면 이름, 이 메뉴에 속하는 화면]
+  ['dashboard', 'ic-pen', '오늘', '오늘', ['dashboard', 'records']],
+  ['plans', 'ic-calendar', '달력과 계획', '계획', ['plans']],
+  ['stats', 'ic-bars', '통계', '통계', ['stats']],
+  ['students', 'ic-gear', '명단과 설정', '설정', ['students', 'settings']]
 ];
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -123,6 +314,25 @@ function fmtTime(ts) {
 function fmtDay(s, withYear) {
   const d = parseYmd(s);
   return `${withYear ? d.getFullYear() + '.' : ''}${pad(d.getMonth() + 1)}.${pad(d.getDate())}(${DOW[d.getDay()]})`;
+}
+
+/** 오늘·어제·12월 19일 (다른 해면 연도까지) */
+function dayLabel(s) {
+  const gap = daysBetween(s, todayStr());
+  if (gap === 0) return '오늘';
+  if (gap === 1) return '어제';
+  const d = parseYmd(s);
+  return `${d.getFullYear() === new Date().getFullYear() ? '' : d.getFullYear() + '년 '}${d.getMonth() + 1}월 ${d.getDate()}일`;
+}
+const agoLabel = s => { const gap = daysBetween(s, todayStr()); return gap > 1 ? `${gap}일 전` : dayLabel(s); };
+
+/* 밝은/어두운 화면 바꾸기 */
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+function flipTheme() {
+  const t = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+  if (Object.keys(app.charts).length) { app.destroyCharts(); app.drawCharts(); }
 }
 
 /* SHA-256 (PIN 저장용, 외부 의존 없음) */
@@ -176,11 +386,12 @@ function loadLock() { try { return JSON.parse(localStorage.getItem(LOCK_KEY)) ||
 function saveLock(o) { try { localStorage.setItem(LOCK_KEY, JSON.stringify(o)); } catch (_) {} }
 
 function toast(msg, type = 'success') {
-  const tone = { success: 'bg-slate-800', error: 'bg-red-600', info: 'bg-primary', warn: 'bg-amber-600' }[type] || 'bg-slate-800';
-  const icon = { success: 'fa-circle-check', error: 'fa-circle-exclamation', info: 'fa-circle-info', warn: 'fa-triangle-exclamation' }[type];
+  const tone = { error: 'text-coral', warn: 'text-yellow', info: 'text-primary' }[type] || 'text-teal';
+  const icon = { success: 'ic-okc', error: 'ic-info', info: 'ic-info', warn: 'ic-warn' }[type] || 'ic-okc';
   const el = document.createElement('div');
-  el.className = `fade-in pointer-events-auto flex items-start gap-2 max-w-sm px-4 py-3 rounded-lg shadow-lg text-white text-sm ${tone}`;
-  el.innerHTML = `<i class="fa-solid ${icon} mt-0.5"></i><span>${esc(msg)}</span>`;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  el.className = 'pointer-events-auto flex items-start gap-2.5 max-w-sm px-4 py-3 rounded-lg shadow-lg bg-tile border border-line text-fg text-sm';
+  el.innerHTML = `<i class="ic ${icon} ${tone} mt-0.5"></i><span>${esc(msg)}</span>`;
   $('#toast-root').appendChild(el);
   setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, type === 'error' ? 5000 : 3000);
 }
@@ -420,9 +631,9 @@ function askConflict(where, other, local) {
   return new Promise(resolve => {
     const df = diffCount(local, other);
     const line = (label, d, ts) => `
-      <div class="border border-slate-200 rounded-lg p-3">
+      <div class="border border-edge rounded-lg p-3">
         <div class="font-semibold text-sm">${label}</div>
-        <div class="text-xs text-slate-500 mt-1">${ts ? fmtTime(ts) + ' 수정 · ' : ''}학생 ${d.students.length}명 · 기록 ${d.records.length}건 · 계획 ${d.plans.length}개</div>
+        <div class="text-xs text-muted mt-1">${ts ? fmtTime(ts) + ' 수정 · ' : ''}학생 ${d.students.length}명 · 기록 ${d.records.length}건 · 계획 ${d.plans.length}개</div>
       </div>`;
     const parts = [];
     if (df.records.onlyA) parts.push(`이 PC에만 있는 상담 기록 ${df.records.onlyA}건`);
@@ -434,22 +645,22 @@ function askConflict(where, other, local) {
     const pinDiff = local.pinHash && other.pinHash && local.pinHash !== other.pinHash;
     app._conflictResolve = v => { app._conflictResolve = null; app.closeModal(); resolve(v); };
     app.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 fade-in max-h-[90vh] overflow-y-auto" role="alertdialog" aria-labelledby="cf-title">
-        <h3 id="cf-title" class="text-lg font-bold mb-1"><i class="fa-solid fa-code-compare text-amber-600 mr-1"></i>${where}와 이 PC의 데이터가 서로 다릅니다</h3>
-        <p class="text-sm text-slate-600 mb-4">두 곳에서 따로 수정되었습니다. 어떻게 할지 골라 주세요.</p>
+      <div class="bg-tile rounded-xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto" role="alertdialog" aria-labelledby="cf-title">
+        <h3 id="cf-title" class="text-lg font-bold mb-1"><i class="ic ic-compare text-yellow mr-1"></i>${where}와 이 PC의 데이터가 서로 다릅니다</h3>
+        <p class="text-sm text-muted mb-4">두 곳에서 따로 수정되었습니다. 어떻게 할지 골라 주세요.</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">${line('이 PC', local, local.updatedAt)}${line(where, other, other.updatedAt)}</div>
-        ${parts.length ? `<ul class="text-sm text-slate-700 list-disc pl-5 mb-3">${parts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-        ${pinDiff ? `<p class="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded px-3 py-2 mb-3">PIN도 서로 다릅니다. [${where} 데이터 쓰기]를 고르면 다음 잠금 해제부터 ${where}의 PIN을 씁니다. 합치기와 [이 PC 데이터 쓰기]는 이 PC의 PIN을 씁니다.</p>` : ''}
+        ${parts.length ? `<ul class="text-sm text-fg list-disc pl-5 mb-3">${parts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+        ${pinDiff ? `<p class="text-xs text-yellow bg-row border border-edge rounded px-3 py-2 mb-3">PIN도 서로 다릅니다. [${where} 데이터 쓰기]를 고르면 다음 잠금 해제부터 ${where}의 PIN을 씁니다. 합치기와 [이 PC 데이터 쓰기]는 이 PC의 PIN을 씁니다.</p>` : ''}
         <div class="space-y-2">
-          <button class="btn-primary w-full justify-center py-3" onclick="app._conflictResolve('merge')"><i class="fa-solid fa-code-merge"></i>둘 다 살려서 합치기 (권장)</button>
-          <p class="text-xs text-slate-500 -mt-1 mb-1">양쪽 기록을 모두 남깁니다. 한쪽에서 지운 항목은 다시 나타날 수 있습니다.</p>
+          <button class="btn-primary w-full justify-center py-3" onclick="app._conflictResolve('merge')"><i class="ic ic-merge"></i>둘 다 살려서 합치기 (권장)</button>
+          <p class="text-xs text-muted -mt-1 mb-1">양쪽 기록을 모두 남깁니다. 한쪽에서 지운 항목은 다시 나타날 수 있습니다.</p>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <button class="btn-outline justify-center" onclick="app._conflictResolve('other')">${where} 데이터 쓰기</button>
             <button class="btn-outline justify-center" onclick="app._conflictResolve('local')">이 PC 데이터 쓰기</button>
           </div>
           <button class="btn-ghost w-full justify-center" onclick="app._conflictResolve(null)">나중에 결정 (아무것도 바꾸지 않음)</button>
         </div>
-        <p class="text-xs text-slate-400 mt-4">어느 쪽을 골라도 덮어쓰이는 쪽은 [시스템 설정 → 보관 사본]에 남아 되돌릴 수 있습니다.</p>
+        <p class="text-xs text-muted mt-4">어느 쪽을 골라도 덮어쓰이는 쪽은 [저장과 잠금 설정 → 보관 사본]에 남아 되돌릴 수 있습니다.</p>
       </div>`);
   });
 }
@@ -814,10 +1025,9 @@ function lastCounselMap() {
 }
 function roleBadge(role) {
   if (!role) return '';
-  const strong = /반장|회장/.test(role);
-  return `<span class="badge ${strong ? 'bg-red-50 text-red-600 border-red-200' : 'bg-slate-50 text-slate-600 border-slate-200'}">${esc(role)}</span>`;
+  return `<span class="badge bg-row text-fg border-line">${esc(role)}</span>`;
 }
-const catBadge = c => `<span class="badge ${CAT_STYLE[c] || CAT_STYLE['기타']}">${esc(c)}</span>`;
+const catBadge = c => `<span class="cat">${esc(c)}</span>`;
 function weekRange(offset) {
   const d = new Date();
   const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) + offset * 7);
@@ -836,21 +1046,29 @@ const app = {
     month: firstOfMonth(new Date()),
     rec: { q: '', cat: '', sort: 'date_desc' },
     stuSort: { key: 'cls', dir: 1 },
-    missingDays: 60,
+    home: { sort: 'number', only: '' },   // 오늘 화면의 학생 정렬(number·old)과 골라 보기(''·none·old)
+    missingDays: APP_CONF.missingDays,
     planGoalTouched: false
   },
 
   /* ---------- 시작 ---------- */
   async boot() {
+    document.title = APP_CONF.name;
+    document.querySelectorAll('[data-name]').forEach(e => { e.textContent = APP_CONF.name; });
+    document.querySelectorAll('[data-ver]').forEach(e => { e.textContent = `v${APP_VERSION} · ${APP_DATE}`; });
+    // 쓰기 화면과 알림이 머리말 바로 아래에 오도록 머리말 높이를 잰다
+    new ResizeObserver(() => document.documentElement.style.setProperty('--hh', $('#top').offsetHeight + 'px')).observe($('#top'));
     store.loadLocal();
     copies.load();
-    if (TABS.some(t => t[0] === store.config.lastTab)) this.ui.tab = store.config.lastTab;
+    if (TABS.includes(store.config.lastTab)) this.ui.tab = store.config.lastTab;
     $('#lock-form').addEventListener('submit', e => this.unlock(e));
     $('#pin-input').addEventListener('input', e => {
       e.target.value = e.target.value.replace(/\D/g, '').slice(0, 8);
     });
     $('#pin-input2').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 8); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal-root').classList.contains('hidden')) this.closeModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#modal-root').classList.contains('hidden')) this.leaveModal();
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role=button]')) { e.preventDefault(); e.target.click(); }
+    });
     ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(ev => document.addEventListener(ev, () => { this.lastActive = Date.now(); }, { passive: true }));
     setInterval(() => this.checkAutoLock(), 20000);
     window.addEventListener('online', () => { if (gas.enabled() && gas.state !== 'ok') gas.push(); });
@@ -920,7 +1138,7 @@ const app = {
     $('#app').classList.remove('hidden');
     $('#app').classList.add('flex');
     this.render();
-    if (pinLen < 6) toast('현재 PIN이 4자리입니다. 시스템 설정에서 6자리 이상으로 바꿔 주세요.', 'error');
+    if (pinLen < 6) toast('현재 PIN이 4자리입니다. 설정에서 6자리 이상으로 바꿔 주세요.', 'error');
     // 잠금 해제 클릭을 이용해 PC 파일 권한을 다시 요청 (브라우저는 클릭 순간에만 허용)
     if (this.draft) this.restoreDraft();
     else {
@@ -942,7 +1160,7 @@ const app = {
     const d = this.draft; this.draft = null;
     if (d.id && !store.data.records.some(r => r.id === d.id)) d.id = null;
     this.openRecordModal(d.id, { studentId: d.studentId, date: d.date, category: d.category });
-    if ($('#rf-content')) { $('#rf-content').value = d.content; if (d.studentId && stuById(d.studentId)) $('#rf-student').value = d.studentId; this.updateStudentHint(); }
+    if ($('#rf-content')) { $('#rf-date').value = d.date; this.setCat(d.category); $('#rf-content').value = d.content; if (d.studentId && stuById(d.studentId)) $('#rf-student').value = d.studentId; this.updateStudentHint(); }
     toast('잠기기 전에 쓰던 상담 기록을 되살렸습니다. [저장]을 눌러야 저장됩니다.', 'info');
   },
 
@@ -973,31 +1191,25 @@ const app = {
   updateStatus() {
     const el = $('#save-status');
     if (!el) return;
-    const tones = {
-      ok: 'bg-green-50 text-green-700 border-green-200',
-      warn: 'bg-amber-50 text-amber-700 border-amber-200',
-      err: 'bg-red-50 text-red-600 border-red-200',
-      off: 'bg-slate-50 text-slate-500 border-slate-200',
-      busy: 'bg-blue-50 text-primary border-blue-200'
-    };
+    const tones = { ok: 'text-teal', warn: 'text-yellow', err: 'text-coral', off: 'text-muted', busy: 'text-muted' };
     const pill = (icon, text, tone, title, onclick) =>
-      `<${onclick ? 'button' : 'span'} ${onclick ? `onclick="${onclick}"` : ''} title="${esc(title || '')}" class="inline-flex items-center gap-1 px-2 py-1 rounded-full border ${tones[tone]} ${onclick ? 'hover:brightness-95' : ''}"><i class="fa-solid ${icon}"></i>${esc(text)}</${onclick ? 'button' : 'span'}>`;
-    let html = pill('fa-laptop', '이 PC 저장됨', 'ok', '브라우저 저장소에 자동 저장됩니다.');
+      `<${onclick ? 'button' : 'span'} ${onclick ? `onclick="${onclick}"` : ''} title="${esc(title || '')}" class="sv ${tones[tone]}"><i class="ic ${icon}"></i>${esc(text)}</${onclick ? 'button' : 'span'}>`;
+    let html = pill('ic-ok', '이 PC에 저장됨', 'ok', '브라우저 저장소에 자동 저장됩니다.');
     if (fileSync.handle) {
-      if (fileSync.perm === 'granted' && fileSync.conflict) html += pill('fa-code-compare', 'PC 파일 확인 필요', 'warn', 'PC 저장 파일과 이 PC의 데이터가 따로 수정되었습니다. 눌러서 어떻게 할지 고르세요. 고를 때까지 파일에는 저장하지 않습니다.', 'fileSync.resolve()');
-      else if (fileSync.perm === 'granted' && fileSync.bad) html += pill('fa-file-circle-xmark', 'PC 파일 읽기 오류', 'err', '파일 형식을 읽을 수 없어 저장하지 않습니다. 시스템 설정에서 다른 파일을 연결하세요.');
-      else if (fileSync.perm === 'granted') html += pill('fa-file-circle-check', 'PC 파일', 'ok', `${fileSync.handle.name} · 마지막 저장 ${fmtTime(store.config.lastFileSave)}`);
-      else html += pill('fa-file-circle-exclamation', 'PC 파일 허용 필요', 'warn', '눌러서 파일 저장 권한을 허용하세요.', 'fileSync.requestIfNeeded()');
+      if (fileSync.perm === 'granted' && fileSync.conflict) html += pill('ic-compare', 'PC 파일 확인 필요', 'warn', 'PC 저장 파일과 이 PC의 데이터가 따로 수정되었습니다. 눌러서 어떻게 할지 고르세요. 고를 때까지 파일에는 저장하지 않습니다.', 'fileSync.resolve()');
+      else if (fileSync.perm === 'granted' && fileSync.bad) html += pill('ic-doc', 'PC 파일 읽기 오류', 'err', '파일 형식을 읽을 수 없어 저장하지 않습니다. 설정에서 다른 파일을 연결하세요.');
+      else if (fileSync.perm === 'granted') html += pill('ic-doc', 'PC 파일', 'ok', `${fileSync.handle.name} · 마지막 저장 ${fmtTime(store.config.lastFileSave)}`);
+      else html += pill('ic-doc', 'PC 파일 허용 필요', 'warn', '눌러서 파일 저장 권한을 허용하세요.', 'fileSync.requestIfNeeded()');
     }
     if (gas.enabled()) {
       const map = {
-        off: ['fa-cloud', '시트', 'off'],
-        pending: ['fa-cloud-arrow-up', '시트 저장 대기', 'busy'],
-        syncing: ['fa-rotate fa-spin', '시트 동기화 중', 'busy'],
-        ok: ['fa-cloud', `시트 ${fmtTime(store.config.lastGasSync).split(' ')[1] || ''}`, 'ok'],
-        error: ['fa-cloud-bolt', '시트 오류', 'err'],
-        offline: ['fa-plane', '오프라인', 'warn'],
-        conflict: ['fa-code-compare', '시트 확인 필요', 'warn']
+        off: ['ic-cloud', '시트', 'off'],
+        pending: ['ic-cloud', '시트 저장 대기', 'busy'],
+        syncing: ['ic-again ic-spin', '시트 동기화 중', 'busy'],
+        ok: ['ic-cloud', `시트 ${fmtTime(store.config.lastGasSync).split(' ')[1] || ''}`, 'ok'],
+        error: ['ic-warn', '시트 오류', 'err'],
+        offline: ['ic-cloud', '오프라인', 'warn'],
+        conflict: ['ic-compare', '시트 확인 필요', 'warn']
       };
       const [icon, text, tone] = map[gas.state] || map.off;
       const title = gas.state === 'error' ? `오류: ${gas.lastError} (눌러서 다시 시도)` : gas.state === 'ok' ? `마지막 동기화 ${fmtTime(store.config.lastGasSync)}` : '눌러서 지금 동기화';
@@ -1008,8 +1220,9 @@ const app = {
 
   /* ---------- 탭 ---------- */
   switchTab(tab) {
+    if (!this.leaveModal()) return;   // 쓰던 상담 기록이 있으면 먼저 묻는다
     this.ui.tab = tab;
-    store.config.lastTab = tab;
+    store.config.lastTab = tab === 'records' ? 'dashboard' : tab;
     store.saveConfig();
     this.render();
     window.scrollTo(0, 0);
@@ -1017,17 +1230,18 @@ const app = {
 
   render() {
     if (!this.unlocked) return;
-    $('#tabs').innerHTML = TABS.map(([id, icon, label]) => `
-      <button onclick="app.switchTab('${id}')" class="flex items-center gap-2 px-4 py-3 text-sm font-semibold whitespace-nowrap border-b-2 transition ${this.ui.tab === id ? 'border-primary text-primary' : 'border-transparent text-slate-500 hover:text-slate-800'}">
-        <i class="fa-solid ${icon}"></i>${label}
-      </button>`).join('');
+    $('#tabs').innerHTML = NAV.map(([id, icon, label, short, has]) => `
+      <button onclick="app.switchTab('${id}')" ${has.includes(this.ui.tab) ? 'aria-current="page"' : ''}><i class="ic ${icon}"></i><span class="l">${label}</span><span class="s">${short}</span></button>`).join('');
     this.destroyCharts();
     const v = $('#view');
-    if (this.ui.tab === 'dashboard') this.renderDashboard(v);
-    else if (this.ui.tab === 'plans') this.renderPlans(v);
-    else if (this.ui.tab === 'students') this.renderStudents(v);
-    else this.renderSettings(v);
+    ({ dashboard: this.renderDashboard, records: this.renderRecords, plans: this.renderPlans, stats: this.renderStats, students: this.renderStudents, settings: this.renderSettings })[this.ui.tab].call(this, v);
     this.updateStatus();
+  },
+
+  /** '명단과 설정' 안에서 두 화면을 오가는 단추 */
+  subNav() {
+    return `<div class="flex flex-wrap gap-2 mb-5">${[['students', '학생 명단'], ['settings', '저장과 잠금 설정']].map(([id, l]) =>
+      `<button class="pillb" aria-pressed="${this.ui.tab === id}" onclick="app.switchTab('${id}')">${l}</button>`).join('')}</div>`;
   },
 
   destroyCharts() {
@@ -1036,86 +1250,99 @@ const app = {
   },
 
   /* =======================================================
-     탭 1. 상담 기록 대시보드
+     오늘: 바로 쓰기 · 학생별 지난 날수 · 최근 기록
      ======================================================= */
   renderDashboard(v) {
     const d = store.data;
-    const ym = todayStr().slice(0, 7);
-    const counseled = new Set(d.records.map(r => r.studentId));
-    const zero = d.students.filter(s => !counseled.has(s.id)).length;
-    const stat = (icon, label, value, tone) => `
-      <div class="card flex items-center gap-4">
-        <div class="w-11 h-11 rounded-full flex items-center justify-center ${tone}"><i class="fa-solid ${icon}"></i></div>
-        <div><div class="text-xs text-slate-500">${label}</div><div class="text-xl font-bold">${value}</div></div>
-      </div>`;
+    if (!d.students.length) {
+      v.innerHTML = `
+        <div class="max-w-xl mx-auto text-center py-16">
+          <h2 class="text-xl font-bold">학생 명단부터 등록해 주세요</h2>
+          <p class="text-muted mt-2 mb-6">명단이 있으면 학생을 눌러 바로 상담 기록을 쓸 수 있습니다.</p>
+          <button class="btn-primary" onclick="app.switchTab('students')"><i class="ic ic-people"></i>학생 명단 등록하기</button>
+          <p class="ver mt-10">v${APP_VERSION} · ${APP_DATE}</p>
+        </div>`;
+      return;
+    }
+    const today = todayStr();
+    const recent = [...d.records].sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt - a.createdAt)).slice(0, 5);
     const active = d.plans.filter(p => this.planStatus(p) === 'active');
-    const barH = Math.max(240, d.students.length * 28 + 40);
-
     v.innerHTML = `
-      <div class="fade-in space-y-6">
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          ${stat('fa-users', '등록 학생', `${d.students.length}명`, 'bg-primary-soft text-primary')}
-          ${stat('fa-calendar-day', '이번 달 상담', `${d.records.filter(r => r.date.startsWith(ym)).length}건`, 'bg-green-50 text-green-600')}
-          ${stat('fa-folder-open', '누적 상담', `${d.records.length}건`, 'bg-purple-50 text-purple-600')}
-          ${stat('fa-user-clock', '상담 기록 없는 학생', `${zero}명`, zero ? 'bg-orange-50 text-orange-600' : 'bg-slate-100 text-slate-500')}
+      <div class="today">
+        <div class="side">
+          <button class="wtile" onclick="app.openRecordModal()"><i class="ic ic-pen"></i><span><b>상담 기록 쓰기</b><small>오늘 날짜로 시작</small></span></button>
+          ${active.map(p => { const st = this.planStats(p), left = daysBetween(today, p.endDate); return `
+            <button class="box" onclick="app.switchTab('plans')">
+              <strong class="block">${esc(p.title)}</strong>
+              <span class="block text-sm text-muted">${dayLabel(p.endDate)}까지${left ? `, ${left}일 남음` : ', 오늘 마감'}</span>
+              <span class="track my-2.5"><i style="width:${st.pct}%"></i></span>
+              <span class="block text-sm"><b>${st.done.length}명</b> / ${st.goal}명 마침</span>
+            </button>`; }).join('')}
+          <button class="box r half" id="only-none" onclick="app.homeOnly('none')"></button>
+          <button class="box r half" id="only-old" onclick="app.homeOnly('old')"></button>
         </div>
+        <section>
+          <div class="h"><h2 id="home-title"></h2><div class="flex flex-wrap gap-2" id="home-sort"></div></div>
+          <div class="stus" id="home-stus"></div>
+        </section>
+        <section>
+          <div class="h"><h2>최근 기록</h2>${d.records.length ? '<button class="pillb" onclick="app.switchTab(\'records\'); $(\'#rec-q\').focus()"><i class="ic ic-search"></i>찾기</button>' : ''}</div>
+          ${recent.map(r => `
+            <button class="box rr" onclick="app.openRecordModal('${r.id}')">
+              <div><b>${esc(recordName(r))}</b><em>${dayLabel(r.date)}</em></div>
+              <p>${catBadge(r.category)} ${esc(r.content)}</p>
+            </button>`).join('') || '<p class="text-muted">아직 상담 기록이 없습니다. 학생을 눌러 첫 기록을 써 보세요.</p>'}
+          ${d.records.length ? `<button class="box r" style="background:transparent" onclick="app.switchTab('records')">기록 ${d.records.length}건 모두 보기<i class="ic ic-next"></i></button>` : ''}
+        </section>
+      </div>
+      <p class="ver mt-8">v${APP_VERSION} · ${APP_DATE}</p>`;
+    this.renderHomeStudents();
+  },
 
-        ${active.length ? `
-        <div class="card">
-          <div class="flex items-center justify-between mb-3">
-            <h3 class="card-title"><i class="fa-solid fa-calendar-check text-primary"></i>진행 중인 상담 계획</h3>
-            <button class="text-sm text-primary font-semibold hover:underline" onclick="app.switchTab('plans')">자세히 보기</button>
-          </div>
-          <div class="space-y-3">
-            ${active.map(p => { const st = this.planStats(p); return `
-              <div>
-                <div class="flex justify-between text-sm mb-1"><span class="font-semibold">${esc(p.title)} <span class="text-xs text-slate-400 font-normal">${fmtDay(p.startDate)} ~ ${fmtDay(p.endDate)}</span></span><span>${st.done.length}/${st.goal}명 · <b>${st.pct}%</b></span></div>
-                <div class="h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${st.pct >= 100 ? 'bg-green-500' : 'bg-primary'}" style="width:${st.pct}%"></div></div>
-              </div>`; }).join('')}
-          </div>
-        </div>` : ''}
+  homeOnly(k) { const u = this.ui.home; u.only = u.only === k ? '' : k; this.renderHomeStudents(); },
+  homeSort(k) { this.ui.home.sort = k; this.renderHomeStudents(); },
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div class="card">
-            <h3 class="card-title mb-4">학생별 상담 횟수</h3>
-            ${d.students.length ? `<div class="h-72 overflow-y-auto pr-1"><div style="height:${barH}px"><canvas id="chart-students"></canvas></div></div>` : `<div class="h-72 flex items-center justify-center text-sm text-slate-400">학생 명단을 먼저 등록해 주세요.</div>`}
-          </div>
-          <div class="card">
-            <h3 class="card-title mb-4">월별 상담 건수</h3>
-            <div class="h-72"><canvas id="chart-monthly"></canvas></div>
-          </div>
-        </div>
+  renderHomeStudents() {
+    const box = $('#home-stus');
+    if (!box) return;
+    const { sort, only } = this.ui.home, N = this.ui.missingDays, today = todayStr();
+    const last = lastCounselMap();
+    const all = sortedStudents().map(s => ({ s, last: last.get(s.id), gap: last.has(s.id) ? daysBetween(last.get(s.id), today) : Infinity }));
+    const none = all.filter(x => !x.last), old = all.filter(x => x.last && x.gap >= N);
+    const btn = (id, k, label, n) => { const b = $(id); b.innerHTML = `<strong>${label}</strong><span>${n}명</span>`; b.setAttribute('aria-pressed', only === k); };
+    btn('#only-none', 'none', '기록 없는 학생', none.length);
+    btn('#only-old', 'old', `${N}일 이상<span class="hs"> 된 학생</span>`, old.length);
+    const list = [...(only === 'none' ? none : only === 'old' ? old : all)];
+    if (sort === 'old') list.sort((a, b) => (a.gap === b.gap ? 0 : b.gap - a.gap) || cmpStudent(a.s, b.s));
+    $('#home-title').textContent = only === 'none' ? `기록 없는 학생 ${none.length}명` : only === 'old' ? `${N}일 이상 된 학생 ${old.length}명` : '학생을 눌러 바로 기록하기';
+    $('#home-sort').innerHTML = (only ? `<button class="pillb" onclick="app.homeOnly('${only}')"><i class="ic ic-x"></i>모두 보기</button>` : '') +
+      [['number', '번호순'], ['old', '오래된 순']].map(([k, l]) => `<button class="pillb" aria-pressed="${sort === k}" onclick="app.homeSort('${k}')">${l}</button>`).join('');
+    const many = new Set(all.map(x => String(x.s.cls))).size > 1;   // 여러 반이면 반도 함께 보인다
+    box.innerHTML = list.map(({ s, last }) => `
+      <button class="stu ${last ? '' : 'no'}" onclick="app.openRecordModal(null, {studentId:'${s.id}'})">
+        <span>${esc([many ? clsLabel(s) : '', s.number ? s.number + '번' : ''].filter(Boolean).join(' ')) || '&nbsp;'}</span><b>${esc(s.name)}</b><span>${last ? agoLabel(last) : '기록 없음'}</span>
+      </button>`).join('') || '<p class="text-muted" style="grid-column:1/-1">해당하는 학생이 없습니다.</p>';
+  },
 
-        <div class="card" id="calendar-card">${this.calendarHTML()}</div>
-
-        <div class="card">
-          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h3 class="card-title">상담 기록<span id="rec-count" class="text-sm font-normal text-slate-500"></span></h3>
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="relative"><i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
-                <input id="rec-q" class="input pl-8 w-44" placeholder="이름·내용 검색" value="${esc(this.ui.rec.q)}" oninput="app.ui.rec.q=this.value; app.renderRecordRows()"></div>
-              <select class="input w-auto" onchange="app.ui.rec.cat=this.value; app.renderRecordRows()">
-                <option value="">전체 분야</option>
-                ${CATEGORIES.map(c => `<option ${this.ui.rec.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
-              </select>
-              <select class="input w-auto" onchange="app.ui.rec.sort=this.value; app.renderRecordRows()">
-                ${[['date_desc', '최신 날짜순'], ['date_asc', '오래된 날짜순'], ['name', '반·번호순'], ['category', '분야별']].map(([k, l]) => `<option value="${k}" ${this.ui.rec.sort === k ? 'selected' : ''}>${l}</option>`).join('')}
-              </select>
-              <button class="btn-primary" onclick="app.openRecordModal()"><i class="fa-solid fa-plus"></i>상담 기록 추가</button>
-            </div>
-          </div>
-          <div class="border border-slate-200 rounded-lg overflow-x-auto">
-            <table class="w-full text-sm">
-              <thead class="bg-slate-50 border-b border-slate-200"><tr>
-                <th class="th w-32">날짜</th><th class="th w-28">학생</th><th class="th w-20">분야</th><th class="th">상담 내용</th><th class="th w-20 text-right">관리</th>
-              </tr></thead>
-              <tbody id="rec-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>`;
+  /* ---------- 상담 기록 모두 보기 ---------- */
+  renderRecords(v) {
+    v.innerHTML = `
+      <div class="h">
+        <div class="flex items-center gap-3"><button class="pillb o" aria-label="오늘 화면으로" onclick="app.switchTab('dashboard')"><i class="ic ic-back"></i></button><h2>상담 기록 <span id="rec-count" class="text-base font-normal text-muted"></span></h2></div>
+        <button class="btn-primary" onclick="app.openRecordModal()"><i class="ic ic-pen"></i>상담 기록 쓰기</button>
+      </div>
+      <div class="flex flex-wrap gap-2 mb-4">
+        <input id="rec-q" type="search" class="input w-full sm:w-72" aria-label="이름이나 내용으로 찾기" placeholder="이름이나 내용으로 찾기" value="${esc(this.ui.rec.q)}" oninput="app.ui.rec.q=this.value; app.renderRecordRows()">
+        <select class="input w-auto" aria-label="분야" onchange="app.ui.rec.cat=this.value; app.renderRecordRows()">
+          <option value="">전체 분야</option>
+          ${CATEGORIES.map(c => `<option ${this.ui.rec.cat === c ? 'selected' : ''}>${c}</option>`).join('')}
+        </select>
+        <select class="input w-auto" aria-label="정렬" onchange="app.ui.rec.sort=this.value; app.renderRecordRows()">
+          ${[['date_desc', '최신 날짜순'], ['date_asc', '오래된 날짜순'], ['name', '반·번호순'], ['category', '분야별']].map(([k, l]) => `<option value="${k}" ${this.ui.rec.sort === k ? 'selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </div>
+      <div class="border border-edge rounded-lg bg-row" id="rec-tbody"></div>`;
     this.renderRecordRows();
-    this.drawCharts();
   },
 
   renderRecordRows() {
@@ -1133,31 +1360,63 @@ const app = {
     else if (sort === 'date_asc') list.sort(byDate);
     else if (sort === 'name') list.sort((a, b) => (a.s && b.s ? cmpStudent(a.s, b.s) : a.s ? -1 : b.s ? 1 : 0) || byDate(b, a));
     else if (sort === 'category') list.sort((a, b) => a.r.category.localeCompare(b.r.category, 'ko') || byDate(b, a));
-    $('#rec-count').textContent = `(${list.length}건)`;
+    $('#rec-count').textContent = `${list.length}건`;
     if (!list.length) {
-      tb.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400">${store.data.records.length ? '조건에 맞는 기록이 없습니다.' : '아직 상담 기록이 없습니다. 달력의 날짜나 [상담 기록 추가]를 눌러 기록해 보세요.'}</td></tr>`;
+      tb.innerHTML = `<p class="px-4 py-10 text-center text-muted">${store.data.records.length ? '조건에 맞는 기록이 없습니다.' : '아직 상담 기록이 없습니다. [상담 기록 쓰기]를 눌러 시작해 보세요.'}</p>`;
       return;
     }
     tb.innerHTML = list.map(({ r, s }) => `
-      <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-        <td class="td text-slate-500 whitespace-nowrap">${fmtDay(r.date, true)}</td>
-        <td class="td whitespace-nowrap">
-          ${s ? `<button class="font-semibold text-slate-800 hover:text-primary" onclick="app.openStudentHistory('${s.id}')">${esc(s.name)}</button><div class="text-xs text-slate-400">${esc(clsLabel(s))} ${s.number ? s.number + '번' : ''}</div>` : `<span class="text-slate-400">${esc(recordName(r))}</span>`}
-        </td>
-        <td class="td">${catBadge(r.category)}</td>
-        <td class="td"><div class="line-clamp-3 whitespace-pre-line text-slate-700">${esc(r.content)}</div></td>
-        <td class="td text-right whitespace-nowrap">
-          <button class="icon-btn text-primary hover:bg-primary-soft" title="수정" onclick="app.openRecordModal('${r.id}')"><i class="fa-solid fa-pen"></i></button>
-          <button class="icon-btn text-red-500 hover:bg-red-50" title="삭제" onclick="app.deleteRecord('${r.id}')"><i class="fa-solid fa-trash-can"></i></button>
-        </td>
-      </tr>`).join('');
+      <div class="rec">
+        <div class="rd text-sm text-muted whitespace-nowrap">${fmtDay(r.date, true)}</div>
+        <div class="rn">${s ? `<button class="text-left min-h-[44px] min-w-[44px]" onclick="app.openStudentHistory('${s.id}')"><b class="block">${esc(s.name)}</b><span class="block text-xs text-muted">${esc(clsLabel(s))} ${s.number ? s.number + '번' : ''}</span></button>` : `<span class="text-muted">${esc(recordName(r))}</span>`}</div>
+        <div class="rk">${catBadge(r.category)}</div>
+        <div class="rc line-clamp-3 whitespace-pre-line text-base">${esc(r.content)}</div>
+        <div class="ra whitespace-nowrap">
+          <button class="icon-btn hover:bg-pill" aria-label="${esc(recordName(r))} 기록 고치기" title="고치기" onclick="app.openRecordModal('${r.id}')"><i class="ic ic-pen"></i></button>
+          <button class="icon-btn text-coral hover:bg-pill" aria-label="${esc(recordName(r))} 기록 지우기" title="지우기" onclick="app.deleteRecord('${r.id}')"><i class="ic ic-trash"></i></button>
+        </div>
+      </div>`).join('');
+  },
+
+  /* =======================================================
+     통계
+     ======================================================= */
+  renderStats(v) {
+    const d = store.data;
+    const ym = todayStr().slice(0, 7);
+    const counseled = new Set(d.records.map(r => r.studentId));
+    const zero = d.students.filter(s => !counseled.has(s.id)).length;
+    const stat = (label, value) => `<div class="box"><div class="text-sm text-muted">${label}</div><div class="text-2xl font-bold">${value}</div></div>`;
+    v.innerHTML = `
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+        ${stat('등록 학생', `${d.students.length}명`)}
+        ${stat('이번 달 상담', `${d.records.filter(r => r.date.startsWith(ym)).length}건`)}
+        ${stat('누적 상담', `${d.records.length}건`)}
+        ${stat('상담 기록 없는 학생', `${zero}명`)}
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+        <div class="card">
+          <h3 class="card-title">학생별 상담 횟수</h3>
+          <p class="text-sm text-muted mb-3">막대를 누르면 그 학생의 지난 상담이 열립니다.</p>
+          ${d.students.length ? `<div style="height:${Math.max(240, d.students.length * 28 + 40)}px"><canvas id="chart-students" role="img" aria-label="학생별 상담 횟수 막대그래프"></canvas></div>` : '<p class="py-16 text-center text-muted">학생 명단을 먼저 등록해 주세요.</p>'}
+        </div>
+        <div class="card">
+          <h3 class="card-title mb-3">월별 상담 건수</h3>
+          <div class="h-72"><canvas id="chart-monthly" role="img" aria-label="최근 여섯 달 상담 건수 꺾은선그래프"></canvas></div>
+        </div>
+      </div>`;
+    this.drawCharts();
   },
 
   drawCharts() {
     if (typeof Chart === 'undefined') {
-      ['chart-students', 'chart-monthly'].forEach(id => { const c = document.getElementById(id); if (c) c.parentElement.innerHTML = '<div class="h-full flex items-center justify-center text-sm text-slate-400">차트를 불러오지 못했습니다 (인터넷 연결 확인)</div>'; });
+      ['chart-students', 'chart-monthly'].forEach(id => { const c = document.getElementById(id); if (c) c.parentElement.innerHTML = '<div class="h-full flex items-center justify-center text-sm text-muted">차트를 불러오지 못했습니다 </div>'; });
       return;
     }
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    Chart.defaults.font.size = 15;
+    Chart.defaults.color = cssVar('muted');
+    Chart.defaults.borderColor = cssVar('pill');
     const d = store.data;
     const counts = new Map();
     d.records.forEach(r => counts.set(r.studentId, (counts.get(r.studentId) || 0) + 1));
@@ -1166,11 +1425,11 @@ const app = {
       const studs = sortedStudents();
       this.charts.students = new Chart(cs, {
         type: 'bar',
-        data: { labels: studs.map(s => s.name), datasets: [{ data: studs.map(s => counts.get(s.id) || 0), backgroundColor: 'rgba(26,115,232,.6)', borderColor: '#1a73e8', borderWidth: 1, borderRadius: 4, maxBarThickness: 22 }] },
+        data: { labels: studs.map(s => s.name), datasets: [{ data: studs.map(s => counts.get(s.id) || 0), backgroundColor: cssVar('fill'), borderRadius: 4, maxBarThickness: 22 }] },
         options: {
           indexAxis: 'y', maintainAspectRatio: false, animation: false,
           plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.x}회` } } },
-          scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { grid: { display: false } } },
+          scales: { x: { beginAtZero: true, ticks: { precision: 0 } }, y: { grid: { display: false }, ticks: { autoSkip: false } } },
           onClick: (evt, els) => { if (els.length) this.openStudentHistory(studs[els[0].index].id); }
         }
       });
@@ -1182,7 +1441,7 @@ const app = {
       for (let i = 5; i >= 0; i--) { const m = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(`${m.getFullYear()}-${pad(m.getMonth() + 1)}`); }
       this.charts.monthly = new Chart(cm, {
         type: 'line',
-        data: { labels: months, datasets: [{ data: months.map(m => d.records.filter(r => r.date.startsWith(m)).length), borderColor: '#34a853', backgroundColor: 'rgba(52,168,83,.15)', fill: true, cubicInterpolationMode: 'monotone', pointRadius: 4, pointBackgroundColor: '#34a853' }] },
+        data: { labels: months.map(m => Number(m.slice(5)) + '월'), datasets: [{ data: months.map(m => d.records.filter(r => r.date.startsWith(m)).length), borderColor: cssVar('violet'), borderWidth: 3, cubicInterpolationMode: 'monotone', pointRadius: 5, pointBackgroundColor: cssVar('violet') }] },
         options: {
           maintainAspectRatio: false, animation: false,
           plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.parsed.y}건` } } },
@@ -1202,8 +1461,8 @@ const app = {
     const byDate = {};
     store.data.records.filter(r => r.date.startsWith(prefix)).forEach(r => (byDate[r.date] = byDate[r.date] || []).push(r));
     const plans = store.data.plans;
-    let cells = '';
-    for (let i = 0; i < first; i++) cells += '<div class="cal-cell bg-slate-50 border-b border-r border-slate-100"></div>';
+    const blank = '<div class="cal-cell border-b border-r border-edge"></div>';
+    let cells = blank.repeat(first);
     for (let day = 1; day <= days; day++) {
       const ds = `${prefix}-${pad(day)}`;
       const dow = (first + day - 1) % 7;
@@ -1211,35 +1470,33 @@ const app = {
       const labelPlan = inPlans.find(p => p.startDate === ds || day === 1 || dow === 0);
       const recs = (byDate[ds] || []).sort((a, b) => a.createdAt - b.createdAt);
       cells += `
-        <div class="cal-cell p-1.5 border-b border-r border-slate-100 cursor-pointer hover:bg-slate-50 ${inPlans.length ? 'bg-blue-50/60' : 'bg-white'} ${ds === today ? 'ring-2 ring-inset ring-primary' : ''}"
-             onclick="app.openRecordModal(null, {date:'${ds}'})" title="눌러서 이 날짜에 상담 기록 추가">
-          <div class="flex items-center justify-between gap-1">
-            <span class="text-xs font-semibold ${dow === 0 ? 'text-red-500' : dow === 6 ? 'text-blue-500' : 'text-slate-500'}">${day}</span>
-            ${labelPlan ? `<span class="text-[10px] text-primary font-semibold truncate">${esc(labelPlan.title)}</span>` : ''}
+        <div class="cal-cell p-1.5 border-b border-r border-edge cursor-pointer hover:bg-pill ${inPlans.length ? 'bg-row' : ''}" role="button" tabindex="0"
+             aria-label="${mo + 1}월 ${day}일, 상담 ${recs.length}건. 눌러서 기록 쓰기" onclick="app.openRecordModal(null, {date:'${ds}'})">
+          <div class="flex items-center gap-1.5">
+            <span class="inline-flex items-center justify-center min-w-[28px] h-7 px-1 rounded-full text-xs font-semibold ${ds === today ? 'bg-on text-onfg' : dow === 0 ? 'text-coral' : 'text-muted'}">${day}</span>
+            ${labelPlan ? `<span class="cal-plan text-xs text-primary font-semibold truncate">${esc(labelPlan.title)}</span>` : ''}
           </div>
-          <div class="mt-1 space-y-0.5">
-            ${recs.slice(0, 3).map(r => `<div onclick="event.stopPropagation(); app.openRecordModal('${r.id}')" class="text-[11px] px-1.5 py-0.5 rounded border truncate hover:brightness-95 ${CAT_STYLE[r.category] || CAT_STYLE['기타']}" title="${esc(recordName(r) + ' · ' + r.content)}">${esc(recordName(r))}</div>`).join('')}
-            ${recs.length > 3 ? `<div class="text-[10px] text-slate-400 pl-1">+${recs.length - 3}건 더</div>` : ''}
+          <div class="mt-1 space-y-1">
+            ${recs.slice(0, 3).map(r => `<div role="button" tabindex="0" onclick="event.stopPropagation(); app.openRecordModal('${r.id}')" class="cal-rec" title="${esc(recordName(r) + ' · ' + r.category + ' · ' + r.content)}">${esc(recordName(r))}</div>`).join('')}
+            ${recs.length > 3 ? `<div class="ver pl-1">+${recs.length - 3}건 더</div>` : ''}
           </div>
         </div>`;
     }
     const total = first + days;
-    for (let i = total; i < Math.ceil(total / 7) * 7; i++) cells += '<div class="cal-cell bg-slate-50 border-b border-r border-slate-100"></div>';
+    cells += blank.repeat(Math.ceil(total / 7) * 7 - total);
     return `
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="card-title">상담 달력</h3>
-        <div class="flex items-center gap-1">
-          <button class="icon-btn text-slate-500 hover:bg-slate-100" onclick="app.changeMonth(-1)"><i class="fa-solid fa-chevron-left"></i></button>
-          <span class="font-bold w-28 text-center">${y}년 ${mo + 1}월</span>
-          <button class="icon-btn text-slate-500 hover:bg-slate-100" onclick="app.changeMonth(1)"><i class="fa-solid fa-chevron-right"></i></button>
-          <button class="btn-ghost ml-1 py-1.5" onclick="app.changeMonth(0)">오늘</button>
+      <div class="h">
+        <h2>${y}년 ${mo + 1}월</h2>
+        <div class="flex items-center gap-2">
+          <button class="pillb o" aria-label="이전 달" onclick="app.changeMonth(-1)"><i class="ic ic-back"></i></button>
+          <button class="pillb" onclick="app.changeMonth(0)">이번 달</button>
+          <button class="pillb o" aria-label="다음 달" onclick="app.changeMonth(1)"><i class="ic ic-next"></i></button>
         </div>
       </div>
-      <div class="border-l border-t border-slate-100 rounded-lg overflow-hidden">
-        <div class="cal-grid bg-slate-50">${DOW.map((w, i) => `<div class="py-2 text-center text-xs font-bold border-b border-r border-slate-100 ${i === 0 ? 'text-red-500' : i === 6 ? 'text-blue-500' : 'text-slate-500'}">${w}</div>`).join('')}</div>
+      <div class="border-l border-t border-edge rounded-lg overflow-hidden">
+        <div class="cal-grid">${DOW.map((w, i) => `<div class="py-2 text-center text-xs font-semibold border-b border-r border-edge ${i === 0 ? 'text-coral' : 'text-muted'}">${w}</div>`).join('')}</div>
         <div class="cal-grid">${cells}</div>
-      </div>
-      <p class="text-xs text-slate-400 mt-2"><span class="inline-block w-3 h-3 align-middle rounded-sm bg-blue-50 border border-blue-200 mr-1"></span>상담 계획 기간 · 날짜를 누르면 그날의 상담 기록을 추가할 수 있어요.</p>`;
+      </div>`;
   },
 
   changeMonth(offset) {
@@ -1262,46 +1519,55 @@ const app = {
         ${list.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${s.number ? s.number + '번 ' : ''}${esc(s.name)}${s.role ? ' (' + esc(s.role) + ')' : ''}</option>`).join('')}
       </optgroup>`).join('');
     const orphan = r && !stuById(r.studentId) ? `<option value="${esc(r.studentId)}" selected>${esc(recordName(r))}</option>` : '';
-    const cat = r ? r.category : (preset.category || '생활');
+    const cat = r ? r.category : (preset.category || CATEGORIES[0]);
     const cats = CATEGORIES.includes(cat) ? CATEGORIES : [...CATEGORIES, cat];
 
+    this._recInit = r ? r.content.trim() : '';
     this.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 fade-in">
-        <h3 class="text-lg font-bold mb-4">${r ? '상담 기록 수정' : '새 상담 기록'}</h3>
-        <form id="record-form" class="space-y-4" data-id="${r ? esc(r.id) : ''}">
-          <div>
-            <label class="label">대상 학생</label>
-            <select id="rf-student" class="input" required onchange="app.updateStudentHint()">
-              <option value="" disabled ${sel ? '' : 'selected'}>학생 선택</option>${orphan}${options}
+      <div class="wrap write">
+        <form id="record-form" data-id="${r ? esc(r.id) : ''}">
+          <div class="wh">
+            <button type="button" class="pillb o" aria-label="쓰지 않고 돌아가기" onclick="app.leaveModal()"><i class="ic ic-back"></i></button>
+            <select id="rf-student" class="input" aria-label="상담한 학생" required onchange="app.updateStudentHint()">
+              <option value="" disabled ${sel ? '' : 'selected'}>학생 고르기</option>${orphan}${options}
             </select>
-            <p id="rf-hint" class="text-xs text-slate-500 mt-1 min-h-[1rem]"></p>
+            <input type="date" id="rf-date" class="input" aria-label="상담 날짜" required value="${r ? r.date : (preset.date || todayStr())}">
           </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div><label class="label">상담 날짜</label><input type="date" id="rf-date" class="input" required value="${r ? r.date : (preset.date || todayStr())}"></div>
-            <div><label class="label">분야</label><select id="rf-cat" class="input">${cats.map(c => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
-          </div>
-          <div><label class="label">상담 내용</label><textarea id="rf-content" class="input resize-y" rows="7" required placeholder="상담한 내용, 학생의 반응, 후속 조치 등을 기록하세요.">${esc(r ? r.content : '')}</textarea></div>
-          <div class="flex items-center justify-between pt-2">
-            ${r ? `<button type="button" class="btn-danger" onclick="app.deleteRecord('${r.id}')"><i class="fa-solid fa-trash-can"></i>삭제</button>` : '<span></span>'}
-            <div class="flex gap-2">
-              <button type="button" class="btn-ghost" onclick="app.closeModal()">취소</button>
-              <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>저장</button>
-            </div>
+          <span class="label" id="rf-cat-l">무엇에 대한 상담인가요?</span>
+          <input type="hidden" id="rf-cat">
+          <div class="cats" role="group" aria-labelledby="rf-cat-l">${cats.map(c => `<button type="button" data-cat="${esc(c)}" onclick="app.setCat(this.dataset.cat)">${esc(c)}</button>`).join('')}</div>
+          <label class="label" for="rf-content">상담 내용</label>
+          <textarea id="rf-content" class="input" required placeholder="상담한 내용, 학생의 반응, 다음에 할 일">${esc(r ? r.content : '')}</textarea>
+          <div class="wf">
+            ${r ? `<button type="button" class="btn-danger" onclick="app.deleteRecord('${r.id}')"><i class="ic ic-trash"></i>이 기록 지우기</button>` : '<p>화면이 잠겨도 쓰던 글은 남습니다.</p>'}
+            <button type="button" class="btn-ghost" onclick="app.leaveModal()">취소</button>
+            <button type="submit" class="btn-primary"><i class="ic ic-ok"></i>${r ? '고친 내용 저장' : '저장'}</button>
           </div>
         </form>
-      </div>`);
+        <section class="past" id="rf-past" aria-live="polite"></section>
+      </div>`, { page: true });
+    this.setCat(cat);
     $('#record-form').addEventListener('submit', e => this.saveRecord(e, id));
     this.updateStudentHint();
     (sel ? $('#rf-content') : $('#rf-student')).focus();
   },
 
+  setCat(c) {
+    $('#rf-cat').value = c;
+    document.querySelectorAll('[data-cat]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cat === c));
+  },
+
+  /** 쓰는 동안 고른 학생의 지난 상담을 옆에 보여 준다 */
   updateStudentHint() {
     const sid = $('#rf-student')?.value;
-    const el = $('#rf-hint');
+    const el = $('#rf-past');
     if (!el) return;
-    if (!sid) { el.textContent = ''; return; }
-    const recs = store.data.records.filter(r => r.studentId === sid).sort((a, b) => b.date.localeCompare(a.date));
-    el.textContent = recs.length ? `이전 상담 ${recs.length}회 · 최근 ${fmtDay(recs[0].date, true)} (${recs[0].category})` : '이 학생의 첫 상담 기록입니다.';
+    if (!sid) { el.innerHTML = '<h2 class="text-lg font-bold mb-3">지난 상담</h2><p class="text-muted">학생을 고르면 지난 상담이 여기에 보입니다.</p>'; return; }
+    const editing = $('#record-form').dataset.id;
+    const recs = store.data.records.filter(r => r.studentId === sid && r.id !== editing).sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt - a.createdAt));
+    el.innerHTML = `<h2 class="text-lg font-bold mb-3">지난 상담 ${recs.length ? recs.length + '번' : ''}</h2>` + (recs.map(r => `
+      <div class="box"><div class="flex justify-between gap-3 mb-1">${catBadge(r.category)}<span class="text-sm text-muted">${dayLabel(r.date)}</span></div><p>${esc(r.content)}</p></div>`).join('')
+      || `<p class="text-muted">${editing ? '이 기록 말고는 상담한 적이 없습니다.' : '이 학생의 첫 상담입니다.'}</p>`);
   },
 
   saveRecord(e, id) {
@@ -1342,25 +1608,25 @@ const app = {
     if (!s) return;
     const recs = store.data.records.filter(r => r.studentId === id).sort((a, b) => b.date.localeCompare(a.date));
     this.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-6 fade-in max-h-[90vh] flex flex-col">
+      <div class="bg-tile rounded-xl shadow-2xl w-full max-w-2xl p-6 max-h-[90vh] flex flex-col">
         <div class="flex items-start justify-between gap-3 mb-4">
           <div>
             <h3 class="text-lg font-bold flex items-center gap-2">${esc(s.name)} ${roleBadge(s.role)}</h3>
-            <p class="text-sm text-slate-500">${esc(stuLabel(s))} · 상담 ${recs.length}회${recs.length ? ` · 최근 ${fmtDay(recs[0].date, true)}` : ''}</p>
-            ${s.memo ? `<p class="text-sm text-slate-600 mt-2 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2 whitespace-pre-line"><i class="fa-solid fa-note-sticky text-amber-500 mr-1"></i>${esc(s.memo)}</p>` : ''}
+            <p class="text-sm text-muted">${esc(stuLabel(s))} · 상담 ${recs.length}회${recs.length ? ` · 최근 ${fmtDay(recs[0].date, true)}` : ''}</p>
+            ${s.memo ? `<p class="text-sm text-muted mt-2 bg-row border border-edge rounded-lg px-3 py-2 whitespace-pre-line"><i class="ic ic-note text-yellow mr-1"></i>${esc(s.memo)}</p>` : ''}
           </div>
-          <button class="icon-btn text-slate-400 hover:bg-slate-100" onclick="app.closeModal()"><i class="fa-solid fa-xmark"></i></button>
+          <button class="icon-btn text-muted hover:bg-pill" onclick="app.closeModal()"><i class="ic ic-x"></i></button>
         </div>
         <div class="overflow-y-auto space-y-3 flex-1 pr-1">
           ${recs.length ? recs.map(r => `
-            <div class="border border-slate-200 rounded-lg p-3 hover:border-primary/40 cursor-pointer" onclick="app.openRecordModal('${r.id}')">
+            <div class="border border-edge rounded-lg p-3 hover:border-primary cursor-pointer" onclick="app.openRecordModal('${r.id}')">
               <div class="flex items-center gap-2 mb-1"><span class="text-sm font-semibold">${fmtDay(r.date, true)}</span>${catBadge(r.category)}</div>
-              <p class="text-sm text-slate-700 whitespace-pre-line">${esc(r.content)}</p>
-            </div>`).join('') : '<p class="text-center text-slate-400 py-10">아직 상담 기록이 없습니다.</p>'}
+              <p class="text-sm text-fg whitespace-pre-line">${esc(r.content)}</p>
+            </div>`).join('') : '<p class="text-center text-muted py-10">아직 상담 기록이 없습니다.</p>'}
         </div>
         <div class="flex justify-end gap-2 pt-4">
           <button class="btn-ghost" onclick="app.closeModal()">닫기</button>
-          <button class="btn-primary" onclick="app.openRecordModal(null, {studentId:'${s.id}'})"><i class="fa-solid fa-plus"></i>상담 기록 추가</button>
+          <button class="btn-primary" onclick="app.openRecordModal(null, {studentId:'${s.id}'})"><i class="ic ic-plus"></i>상담 기록 추가</button>
         </div>
       </div>`);
   },
@@ -1409,43 +1675,44 @@ const app = {
     const uncovered = d.plans.length && !coverAll ? sortedStudents().filter(s => !covered.has(s.id)) : [];
 
     v.innerHTML = `
-      <div class="fade-in space-y-6">
+      <div class="space-y-6">
+        <div id="calendar-card">${this.calendarHTML()}</div>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-lg font-bold">상담 계획</h2>
-            <p class="text-sm text-slate-500">상담 주간과 목표 인원을 정하면, 기간 안에 상담한 학생 수로 진행률을 자동으로 계산합니다.</p>
+            <p class="text-sm text-muted">상담 주간과 목표 인원을 정하면, 기간 안에 상담한 학생 수로 진행률을 자동으로 계산합니다.</p>
           </div>
-          <button class="btn-primary" onclick="app.openPlanModal()"><i class="fa-solid fa-plus"></i>계획 추가</button>
+          <button class="btn-primary" onclick="app.openPlanModal()"><i class="ic ic-plus"></i>계획 추가</button>
         </div>
 
-        <div class="card border-orange-200 bg-orange-50/40">
+        <div class="card border-edge bg-row">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h3 class="card-title text-orange-800"><i class="fa-solid fa-triangle-exclamation text-orange-500"></i>상담 누락 위험 학생 <span class="text-sm font-normal">(${risk.length}명)</span></h3>
-            <label class="text-sm text-slate-600 flex items-center gap-2">기준
+            <h3 class="card-title text-coral"><i class="ic ic-warn text-coral"></i>상담 누락 위험 학생 <span class="text-sm font-normal">(${risk.length}명)</span></h3>
+            <label class="text-sm text-muted flex items-center gap-2">기준
               <select class="input w-auto py-1" onchange="app.ui.missingDays=Number(this.value); app.render()">
                 ${[30, 45, 60, 90, 120].map(n => `<option value="${n}" ${n === N ? 'selected' : ''}>최근 ${n}일 상담 없음</option>`).join('')}
               </select>
             </label>
           </div>
-          ${!d.students.length ? '<p class="text-sm text-slate-500">학생 명단을 먼저 등록해 주세요.</p>' :
+          ${!d.students.length ? '<p class="text-sm text-muted">학생 명단을 먼저 등록해 주세요.</p>' :
             risk.length ? `<div class="flex flex-wrap gap-1.5">${risk.map(x => `
-              <button class="chip bg-white border-orange-200 text-slate-700 hover:border-orange-400" onclick="app.openRecordModal(null, {studentId:'${x.s.id}'})" title="눌러서 상담 기록 추가">
-                ${esc(x.s.name)} <span class="text-orange-600 font-semibold">${x.last ? x.gap + '일 전' : '기록 없음'}</span>
+              <button class="chip bg-tile border-edge text-fg hover:border-coral" onclick="app.openRecordModal(null, {studentId:'${x.s.id}'})" title="눌러서 상담 기록 추가">
+                ${esc(x.s.name)} <span class="text-coral font-semibold">${x.last ? x.gap + '일 전' : '기록 없음'}</span>
               </button>`).join('')}</div>` :
-            `<p class="text-sm text-green-700"><i class="fa-solid fa-circle-check mr-1"></i>모든 학생이 최근 ${N}일 안에 상담을 받았습니다.</p>`}
+            `<p class="text-sm text-teal"><i class="ic ic-okc mr-1"></i>모든 학생이 최근 ${N}일 안에 상담을 받았습니다.</p>`}
           ${uncovered.length ? `
-            <div class="mt-4 pt-3 border-t border-orange-200">
-              <p class="text-sm font-semibold text-slate-700 mb-2">어떤 상담 계획에도 들어 있지 않은 학생 (${uncovered.length}명)</p>
-              <div class="flex flex-wrap gap-1.5">${uncovered.map(s => `<span class="chip bg-white border-slate-200 text-slate-600">${esc(s.name)}</span>`).join('')}</div>
+            <div class="mt-4 pt-3 border-t border-edge">
+              <p class="text-sm font-semibold text-fg mb-2">어떤 상담 계획에도 들어 있지 않은 학생 (${uncovered.length}명)</p>
+              <div class="flex flex-wrap gap-1.5">${uncovered.map(s => `<span class="chip bg-tile border-edge text-muted">${esc(s.name)}</span>`).join('')}</div>
             </div>` : ''}
         </div>
 
         ${plans.length ? `<div class="grid grid-cols-1 md:grid-cols-2 gap-6">${plans.map(p => this.planCard(p)).join('')}</div>` : `
           <div class="card text-center py-14">
-            <i class="fa-regular fa-calendar-plus text-4xl text-slate-300 mb-3"></i>
-            <p class="text-slate-500">아직 상담 계획이 없습니다.</p>
-            <p class="text-sm text-slate-400 mt-1">예: "2학기 1차 정기 상담 주간 · 11.10~11.14 · 전체 학생"</p>
-            <button class="btn-primary mt-4" onclick="app.openPlanModal()"><i class="fa-solid fa-plus"></i>첫 계획 만들기</button>
+            <i class="ic ic-calendar text-4xl text-muted mb-3"></i>
+            <p class="text-muted">아직 상담 계획이 없습니다.</p>
+            <p class="text-sm text-muted mt-1">예: "2학기 1차 정기 상담 주간 · 11.10~11.14 · 전체 학생"</p>
+            <button class="btn-primary mt-4" onclick="app.openPlanModal()"><i class="ic ic-plus"></i>첫 계획 만들기</button>
           </div>`}
       </div>`;
   },
@@ -1455,15 +1722,15 @@ const app = {
     const today = todayStr();
     const achieved = st.done.length >= st.goal;
     const badge = {
-      active: ['진행 중', 'bg-blue-50 text-primary border-blue-200'],
-      upcoming: ['예정', 'bg-slate-100 text-slate-600 border-slate-200'],
-      ended: achieved ? ['달성', 'bg-green-50 text-green-700 border-green-200'] : ['미달성', 'bg-red-50 text-red-600 border-red-200']
+      active: ['진행 중', 'bg-row text-primary border-edge'],
+      upcoming: ['예정', 'bg-pill text-muted border-edge'],
+      ended: achieved ? ['달성', 'bg-row text-teal border-edge'] : ['미달성', 'bg-row text-coral border-edge']
     }[st.status];
     let when;
     if (st.status === 'active') { const left = daysBetween(today, p.endDate); when = left === 0 ? '오늘 마감' : `마감까지 ${left}일`; }
     else if (st.status === 'upcoming') when = `시작까지 ${daysBetween(today, p.startDate)}일`;
     else when = achieved ? '목표 달성' : `목표보다 ${st.goal - st.done.length}명 부족`;
-    const bar = achieved ? 'bg-green-500' : st.status === 'ended' ? 'bg-red-400' : st.status === 'active' ? 'bg-primary' : 'bg-slate-300';
+    const bar = achieved ? 'bg-teal' : st.status === 'ended' ? 'bg-coral' : st.status === 'active' ? 'bg-fill' : 'bg-line';
     const addDate = st.status === 'active' ? today : st.status === 'upcoming' ? p.startDate : p.endDate;
     const withYear = p.startDate.slice(0, 4) !== String(new Date().getFullYear());
 
@@ -1471,37 +1738,37 @@ const app = {
       <div class="card flex flex-col">
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0">
-            <div class="flex items-center gap-2 mb-1.5"><span class="badge ${badge[1]}">${badge[0]}</span><span class="text-xs text-slate-500">${fmtDay(p.startDate, withYear)} ~ ${fmtDay(p.endDate, withYear)}</span></div>
-            <h4 class="font-bold text-slate-800 text-base truncate">${esc(p.title)}</h4>
-            <p class="text-xs text-slate-500 mt-0.5">${p.targetMode === 'all' ? '전체 학생' : '선택한 학생'} ${st.targets.length}명 대상 · ${when}</p>
+            <div class="flex items-center gap-2 mb-1.5"><span class="badge ${badge[1]}">${badge[0]}</span><span class="text-xs text-muted">${fmtDay(p.startDate, withYear)} ~ ${fmtDay(p.endDate, withYear)}</span></div>
+            <h4 class="font-bold text-fg text-base truncate">${esc(p.title)}</h4>
+            <p class="text-xs text-muted mt-0.5">${p.targetMode === 'all' ? '전체 학생' : '선택한 학생'} ${st.targets.length}명 대상 · ${when}</p>
           </div>
           <div class="flex shrink-0">
-            <button class="icon-btn text-primary hover:bg-primary-soft" title="수정" onclick="app.openPlanModal('${p.id}')"><i class="fa-solid fa-pen"></i></button>
-            <button class="icon-btn text-red-500 hover:bg-red-50" title="삭제" onclick="app.deletePlan('${p.id}')"><i class="fa-solid fa-trash-can"></i></button>
+            <button class="icon-btn hover:bg-pill" title="수정" onclick="app.openPlanModal('${p.id}')"><i class="ic ic-pen"></i></button>
+            <button class="icon-btn text-coral hover:bg-pill" title="삭제" onclick="app.deletePlan('${p.id}')"><i class="ic ic-trash"></i></button>
           </div>
         </div>
         <div class="mt-4">
-          <div class="flex justify-between text-sm mb-1"><span class="text-slate-600">진행률</span><span class="font-bold">${st.pct}%</span></div>
-          <div class="h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${bar} transition-all" style="width:${st.pct}%"></div></div>
+          <div class="flex justify-between text-sm mb-1"><span class="text-muted">진행률</span><span class="font-bold">${st.pct}%</span></div>
+          <div class="h-2.5 bg-pill rounded-full overflow-hidden"><div class="h-full ${bar} transition-all" style="width:${st.pct}%"></div></div>
         </div>
-        <div class="grid grid-cols-3 text-center mt-4 bg-slate-50 border border-slate-100 rounded-lg py-2.5">
-          <div><div class="text-xs text-slate-400">목표 인원</div><div class="font-bold text-lg">${st.goal}명</div></div>
-          <div><div class="text-xs text-slate-400">상담 완료</div><div class="font-bold text-lg text-green-600">${st.done.length}명</div></div>
-          <div><div class="text-xs text-slate-400">남은 인원</div><div class="font-bold text-lg text-orange-500">${Math.max(0, st.goal - st.done.length)}명</div></div>
+        <div class="grid grid-cols-3 text-center mt-4 bg-row border border-edge rounded-lg py-2.5">
+          <div><div class="text-xs text-muted">목표 인원</div><div class="font-bold text-lg">${st.goal}명</div></div>
+          <div><div class="text-xs text-muted">상담 완료</div><div class="font-bold text-lg text-teal">${st.done.length}명</div></div>
+          <div><div class="text-xs text-muted">남은 인원</div><div class="font-bold text-lg text-coral">${Math.max(0, st.goal - st.done.length)}명</div></div>
         </div>
         <details class="mt-3" ${st.status !== 'upcoming' && st.todo.length ? 'open' : ''}>
-          <summary class="text-sm font-semibold cursor-pointer text-slate-700 py-1"><i class="fa-solid fa-chevron-right chev text-xs mr-1 transition-transform"></i>아직 상담하지 않은 대상 학생 (${st.todo.length}명)</summary>
+          <summary class="text-sm font-semibold cursor-pointer text-fg py-1"><i class="ic ic-next chev text-xs mr-1 transition-transform"></i>아직 상담하지 않은 대상 학생 (${st.todo.length}명)</summary>
           <div class="flex flex-wrap gap-1.5 mt-2">
-            ${st.todo.length ? st.todo.map(s => `<button class="chip bg-white border-slate-300 text-slate-700 hover:border-primary hover:text-primary" title="눌러서 상담 기록 추가" onclick="app.openRecordModal(null, {studentId:'${s.id}', date:'${addDate}'})"><i class="fa-regular fa-circle text-[9px]"></i>${esc(s.name)}</button>`).join('') : '<span class="text-sm text-green-600">대상 학생 모두 상담을 마쳤습니다.</span>'}
+            ${st.todo.length ? st.todo.map(s => `<button class="chip bg-tile border-line text-fg hover:border-primary hover:text-primary" title="눌러서 상담 기록 추가" onclick="app.openRecordModal(null, {studentId:'${s.id}', date:'${addDate}'})">${esc(s.name)}</button>`).join('') : '<span class="text-sm text-teal">대상 학생 모두 상담을 마쳤습니다.</span>'}
           </div>
         </details>
         <details class="mt-1">
-          <summary class="text-sm font-semibold cursor-pointer text-slate-700 py-1"><i class="fa-solid fa-chevron-right chev text-xs mr-1 transition-transform"></i>상담 완료 학생 (${st.done.length}명)</summary>
+          <summary class="text-sm font-semibold cursor-pointer text-fg py-1"><i class="ic ic-next chev text-xs mr-1 transition-transform"></i>상담 완료 학생 (${st.done.length}명)</summary>
           <div class="flex flex-wrap gap-1.5 mt-2">
-            ${st.done.length ? st.done.map(s => `<button class="chip bg-green-50 border-green-200 text-green-700" onclick="app.openStudentHistory('${s.id}')"><i class="fa-solid fa-check text-[10px]"></i>${esc(s.name)}</button>`).join('') : '<span class="text-sm text-slate-400">아직 없습니다.</span>'}
+            ${st.done.length ? st.done.map(s => `<button class="chip bg-row border-edge text-teal" onclick="app.openStudentHistory('${s.id}')"><i class="ic ic-ok text-xs"></i>${esc(s.name)}</button>`).join('') : '<span class="text-sm text-muted">아직 없습니다.</span>'}
           </div>
         </details>
-        ${p.memo ? `<p class="text-xs text-slate-500 mt-3 whitespace-pre-line border-t border-slate-100 pt-3">${esc(p.memo)}</p>` : ''}
+        ${p.memo ? `<p class="text-xs text-muted mt-3 whitespace-pre-line border-t border-edge pt-3">${esc(p.memo)}</p>` : ''}
       </div>`;
   },
 
@@ -1517,7 +1784,7 @@ const app = {
     const quick = [['week0', '이번 주'], ['week1', '다음 주'], ['week2', '2주 뒤'], ['month0', '이번 달'], ['month1', '다음 달']];
 
     this.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl p-6 fade-in max-h-[92vh] overflow-y-auto">
+      <div class="bg-tile rounded-xl shadow-2xl w-full max-w-2xl p-6 max-h-[92vh] overflow-y-auto">
         <h3 class="text-lg font-bold mb-4">${p ? '상담 계획 수정' : '상담 계획 추가'}</h3>
         <form id="plan-form" class="space-y-5">
           <div><label class="label">계획명</label><input id="pf-title" class="input" required value="${esc(p ? p.title : '')}" placeholder="예: 2학기 1차 정기 상담 주간"></div>
@@ -1525,10 +1792,10 @@ const app = {
             <label class="label">상담 기간</label>
             <div class="flex flex-wrap items-center gap-2">
               <input type="date" id="pf-start" class="input w-auto" required value="${p ? p.startDate : ws}">
-              <span class="text-slate-400">~</span>
+              <span class="text-muted">~</span>
               <input type="date" id="pf-end" class="input w-auto" required value="${p ? p.endDate : we}">
             </div>
-            <div class="flex flex-wrap gap-1.5 mt-2">${quick.map(([k, l]) => `<button type="button" class="chip bg-white border-slate-300 text-slate-600 hover:border-primary hover:text-primary" onclick="app.setPlanRange('${k}')">${l}</button>`).join('')}</div>
+            <div class="flex flex-wrap gap-1.5 mt-2">${quick.map(([k, l]) => `<button type="button" class="chip bg-tile border-line text-muted hover:border-primary hover:text-primary" onclick="app.setPlanRange('${k}')">${l}</button>`).join('')}</div>
           </div>
           <div>
             <label class="label">상담 대상</label>
@@ -1536,29 +1803,29 @@ const app = {
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="pf-mode" value="all" ${mode === 'all' ? 'checked' : ''} onchange="app.planModeChanged()"> 전체 학생 (${studs.length}명)</label>
               <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="pf-mode" value="select" ${mode === 'select' ? 'checked' : ''} onchange="app.planModeChanged()"> 학생 직접 선택</label>
             </div>
-            <div id="pf-select-box" class="${mode === 'select' ? '' : 'hidden'} mt-3 border border-slate-200 rounded-lg overflow-hidden">
-              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-xs">
-                <span id="pf-sel-count" class="font-semibold text-slate-600"></span>
+            <div id="pf-select-box" class="${mode === 'select' ? '' : 'hidden'} mt-3 border border-edge rounded-lg overflow-hidden">
+              <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-row border-b border-edge text-xs">
+                <span id="pf-sel-count" class="font-semibold text-muted"></span>
                 <div class="flex flex-wrap gap-1.5">
-                  <button type="button" class="chip bg-white border-slate-300" onclick="app.planSelect('all')">전체 선택</button>
-                  <button type="button" class="chip bg-white border-slate-300" onclick="app.planSelect('none')">선택 해제</button>
-                  <button type="button" class="chip bg-white border-orange-300 text-orange-700" onclick="app.planSelect('risk')">최근 ${this.ui.missingDays}일 미상담 학생</button>
+                  <button type="button" class="chip bg-tile border-line" onclick="app.planSelect('all')">전체 선택</button>
+                  <button type="button" class="chip bg-tile border-line" onclick="app.planSelect('none')">선택 해제</button>
+                  <button type="button" class="chip bg-tile border-coral text-coral" onclick="app.planSelect('risk')">최근 ${this.ui.missingDays}일 미상담 학생</button>
                 </div>
               </div>
               <div class="max-h-56 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-0.5 p-2">
-                ${studs.map(s => `<label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-slate-50 text-sm cursor-pointer"><input type="checkbox" class="pf-stu" value="${s.id}" ${ids.has(s.id) ? 'checked' : ''} onchange="app.planSelChanged()"><span class="truncate">${esc(stuLabel(s))}</span></label>`).join('')}
+                ${studs.map(s => `<label class="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-pill text-sm cursor-pointer"><input type="checkbox" class="pf-stu" value="${s.id}" ${ids.has(s.id) ? 'checked' : ''} onchange="app.planSelChanged()"><span class="truncate">${esc(stuLabel(s))}</span></label>`).join('')}
               </div>
             </div>
           </div>
           <div>
             <label class="label">목표 상담 인원</label>
-            <div class="flex items-center gap-2"><input type="number" id="pf-goal" class="input w-28" min="1" required value="${p ? (p.targetCount || '') : studs.length}" oninput="app.ui.planGoalTouched=true"><span class="text-sm text-slate-600">명</span></div>
-            <p class="text-xs text-slate-500 mt-1">기간 안에 1회 이상 상담한 대상 학생 수로 진행률을 계산합니다. (대상 학생 수보다 적게 정할 수도 있어요)</p>
+            <div class="flex items-center gap-2"><input type="number" id="pf-goal" class="input w-28" min="1" required value="${p ? (p.targetCount || '') : studs.length}" oninput="app.ui.planGoalTouched=true"><span class="text-sm text-muted">명</span></div>
+            <p class="text-xs text-muted mt-1">기간 안에 1회 이상 상담한 대상 학생 수로 진행률을 계산합니다. (대상 학생 수보다 적게 정할 수도 있어요)</p>
           </div>
-          <div><label class="label">메모 <span class="text-slate-400 font-normal">(선택)</span></label><textarea id="pf-memo" class="input" rows="2" placeholder="예: 진로 희망 조사 결과 바탕으로 진행">${esc(p ? p.memo : '')}</textarea></div>
+          <div><label class="label">메모 <span class="text-muted font-normal">(선택)</span></label><textarea id="pf-memo" class="input" rows="2" placeholder="예: 진로 희망 조사 결과 바탕으로 진행">${esc(p ? p.memo : '')}</textarea></div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" class="btn-ghost" onclick="app.closeModal()">취소</button>
-            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>${p ? '저장' : '추가'}</button>
+            <button type="submit" class="btn-primary"><i class="ic ic-ok"></i>${p ? '저장' : '추가'}</button>
           </div>
         </form>
       </div>`);
@@ -1643,11 +1910,11 @@ const app = {
      탭 3. 학생 명단 설정
      ======================================================= */
   renderStudents(v) {
-    v.innerHTML = `
-      <div class="fade-in grid grid-cols-1 lg:grid-cols-3 gap-6">
+    v.innerHTML = this.subNav() + `
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="space-y-6">
           <div class="card">
-            <h3 class="card-title"><i class="fa-solid fa-user-plus text-primary"></i>학생 개별 추가</h3>
+            <h3 class="card-title"><i class="ic ic-user text-primary"></i>학생 개별 추가</h3>
             <form id="stu-add-form" class="mt-4 space-y-3" autocomplete="off">
               <div class="grid grid-cols-2 gap-3">
                 <div><label class="label">반</label><input id="sa-cls" class="input" placeholder="예: 6" value="${esc(this.ui.lastCls || '')}"></div>
@@ -1655,17 +1922,17 @@ const app = {
               </div>
               <div><label class="label">이름</label><input id="sa-name" class="input" required></div>
               <div><label class="label">비고</label><input id="sa-role" class="input" list="role-list" placeholder="반장, 부반장 등"></div>
-              <div><label class="label">메모 <span class="text-slate-400 font-normal">(특이사항)</span></label><textarea id="sa-memo" class="input" rows="2"></textarea></div>
-              <button type="submit" class="btn-primary w-full"><i class="fa-solid fa-plus"></i>추가</button>
+              <div><label class="label">메모 <span class="text-muted font-normal">(특이사항)</span></label><textarea id="sa-memo" class="input" rows="2"></textarea></div>
+              <button type="submit" class="btn-primary w-full"><i class="ic ic-plus"></i>추가</button>
             </form>
             <datalist id="role-list"><option value="반장"><option value="부반장"></datalist>
           </div>
           <div class="card">
-            <h3 class="card-title"><i class="fa-solid fa-file-excel text-green-600"></i>엑셀로 한 번에 등록</h3>
-            <p class="text-xs text-slate-500 mt-2 leading-relaxed">양식의 <b>반·번호·이름·비고·메모</b> 열을 채워 올려 주세요.<br>반·번호가 같은 학생이 이미 있으면 정보가 새로 갱신됩니다.</p>
+            <h3 class="card-title"><i class="ic ic-grid text-teal"></i>엑셀로 한 번에 등록</h3>
+            <p class="text-xs text-muted mt-2 leading-relaxed">양식의 <b>반·번호·이름·비고·메모</b> 열을 채워 올려 주세요.<br>반·번호가 같은 학생이 이미 있으면 정보가 새로 갱신됩니다.</p>
             <div class="grid grid-cols-2 gap-2 mt-4">
-              <button class="btn-outline" onclick="app.downloadTemplate()"><i class="fa-solid fa-download"></i>양식 받기</button>
-              <label class="btn-outline"><i class="fa-solid fa-upload"></i>엑셀 올리기<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="app.uploadStudents(event)"></label>
+              <button class="btn-outline" onclick="app.downloadTemplate()"><i class="ic ic-download"></i>양식 받기</button>
+              <label class="btn-outline"><i class="ic ic-upload"></i>엑셀 올리기<input type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="app.uploadStudents(event)"></label>
             </div>
           </div>
         </div>
@@ -1673,10 +1940,10 @@ const app = {
           <div class="flex items-center justify-between mb-4">
             <h3 class="card-title"><span>등록된 학생 명단 (<span id="stu-count">0</span>명)</span></h3>
           </div>
-          <div class="border border-slate-200 rounded-lg overflow-hidden">
-            <div class="max-h-[600px] overflow-y-auto">
+          <div class="border border-edge rounded-lg overflow-hidden">
+            <div class="md:max-h-[640px] overflow-auto">
               <table class="w-full text-sm">
-                <thead class="bg-slate-50 border-b border-slate-200 sticky top-0 z-10" id="stu-thead"></thead>
+                <thead class="bg-row border-b border-edge sticky top-0 z-10" id="stu-thead"></thead>
                 <tbody id="stu-tbody"></tbody>
               </table>
             </div>
@@ -1702,21 +1969,21 @@ const app = {
       else if (key === 'count') c = (counts.get(a.id) || 0) - (counts.get(b.id) || 0) || cmpStudent(a, b);
       return c * dir;
     });
-    const th = (k, label, cls = '') => `<th class="th ${cls}"><button class="inline-flex items-center gap-1 hover:text-slate-800" onclick="app.sortStudents('${k}')">${label}<i class="fa-solid ${key === k ? (dir > 0 ? 'fa-sort-up' : 'fa-sort-down') + ' text-primary' : 'fa-sort text-slate-300'} text-[10px]"></i></button></th>`;
-    $('#stu-thead').innerHTML = `<tr>${th('cls', '반', 'w-16')}${th('number', '번호', 'w-16')}${th('name', '이름')}${th('role', '비고')}${th('count', '상담', 'w-16')}<th class="th text-right w-24">관리</th></tr>`;
+    const th = (k, label, cls = '') => `<th class="th ${cls}"><button class="inline-flex items-center gap-1 min-h-[44px] min-w-[44px] whitespace-nowrap hover:text-fg" onclick="app.sortStudents('${k}')">${label}<i class="ic ${key === k ? (dir > 0 ? 'ic-sortup' : 'ic-sortdown') + ' text-primary' : 'ic-sort text-muted hs'} text-xs"></i></button></th>`;
+    $('#stu-thead').innerHTML = `<tr>${th('cls', '반')}${th('number', '번호', 'hs')}${th('name', '이름')}${th('role', '비고', 'hs')}${th('count', '상담')}<th class="th text-right hs">관리</th><th class="xs"></th></tr>`;
     $('#stu-count').textContent = list.length;
     tb.innerHTML = list.length ? list.map(s => `
-      <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50">
-        <td class="td text-slate-500">${esc(clsLabel(s))}</td>
-        <td class="td text-slate-500">${s.number ? s.number + '번' : ''}</td>
-        <td class="td font-semibold"><button class="hover:text-primary" onclick="app.openStudentHistory('${s.id}')">${esc(s.name)}</button>${s.memo ? ` <i class="fa-solid fa-note-sticky text-amber-400 text-xs" title="${esc(s.memo)}"></i>` : ''}</td>
-        <td class="td">${roleBadge(s.role)}</td>
-        <td class="td"><span class="${counts.get(s.id) ? 'text-primary font-semibold' : 'text-slate-300'}">${counts.get(s.id) || 0}회</span></td>
+      <tr class="border-b border-edge last:border-0 hover:bg-pill">
+        <td class="td text-muted whitespace-nowrap">${esc(clsLabel(s))}<span class="xs">${s.number ? s.number + '번' : ''}</span></td>
+        <td class="td text-muted hs">${s.number ? s.number + '번' : ''}</td>
+        <td class="td font-semibold"><button class="min-h-[44px] min-w-[44px] text-left hover:text-primary" onclick="app.openStudentHistory('${s.id}')">${esc(s.name)}${s.role ? `<span class="xs text-xs font-normal text-muted">${esc(s.role)}</span>` : ''}</button>${s.memo ? ` <i class="ic ic-note text-yellow text-xs" title="${esc(s.memo)}"></i>` : ''}</td>
+        <td class="td hs">${roleBadge(s.role)}</td>
+        <td class="td"><span class="${counts.get(s.id) ? 'text-primary font-semibold' : 'text-muted'}">${counts.get(s.id) || 0}회</span></td>
         <td class="td text-right whitespace-nowrap">
-          <button class="icon-btn text-primary hover:bg-primary-soft" title="수정" onclick="app.openStudentModal('${s.id}')"><i class="fa-solid fa-pen"></i></button>
-          <button class="icon-btn text-red-500 hover:bg-red-50" title="삭제" onclick="app.deleteStudent('${s.id}')"><i class="fa-solid fa-trash-can"></i></button>
+          <button class="icon-btn hover:bg-pill" title="수정" onclick="app.openStudentModal('${s.id}')"><i class="ic ic-pen"></i></button>
+          <button class="icon-btn text-coral hover:bg-pill" title="삭제" onclick="app.deleteStudent('${s.id}')"><i class="ic ic-trash"></i></button>
         </td>
-      </tr>`).join('') : `<tr><td colspan="6" class="px-4 py-12 text-center text-slate-400">등록된 학생이 없습니다. 왼쪽에서 추가하거나 엑셀로 올려 주세요.</td></tr>`;
+      </tr>`).join('') : `<tr><td colspan="6" class="px-4 py-12 text-center text-muted">등록된 학생이 없습니다. 한 명씩 추가하거나 엑셀로 올려 주세요.</td></tr>`;
   },
 
   sortStudents(k) {
@@ -1753,7 +2020,7 @@ const app = {
     const s = stuById(id);
     if (!s) return;
     this.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-md p-6 fade-in">
+      <div class="bg-tile rounded-xl shadow-2xl w-full max-w-md p-6 fade-in">
         <h3 class="text-lg font-bold mb-4">학생 정보 수정</h3>
         <form id="stu-edit-form" class="space-y-3">
           <div class="grid grid-cols-2 gap-3">
@@ -1765,7 +2032,7 @@ const app = {
           <div><label class="label">메모 (특이사항)</label><textarea id="se-memo" class="input" rows="3">${esc(s.memo)}</textarea></div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" class="btn-ghost" onclick="app.closeModal()">취소</button>
-            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>저장</button>
+            <button type="submit" class="btn-primary"><i class="ic ic-ok"></i>저장</button>
           </div>
         </form>
       </div>`);
@@ -1848,100 +2115,100 @@ const app = {
   },
 
   /* =======================================================
-     탭 4. 시스템 설정
+     설정
      ======================================================= */
   renderSettings(v) {
     const c = store.config;
-    const gasLine = !gas.enabled() ? '<span class="text-slate-500">연동되어 있지 않습니다.</span>' :
-      gas.state === 'ok' ? `<span class="text-green-700"><i class="fa-solid fa-circle-check mr-1"></i>동기화됨 · ${fmtTime(c.lastGasSync)}</span>` :
-      gas.state === 'error' ? `<span class="text-red-600"><i class="fa-solid fa-circle-exclamation mr-1"></i>${esc(gas.lastError)}</span>` :
-      gas.state === 'offline' ? '<span class="text-amber-700">오프라인 상태입니다. 인터넷이 연결되면 자동으로 동기화합니다.</span>' :
-      gas.state === 'conflict' ? '<span class="text-amber-700">시트와 이 PC의 데이터가 서로 달라 확인이 필요합니다. [지금 동기화]를 눌러 주세요.</span>' :
+    const gasLine = !gas.enabled() ? '<span class="text-muted">연동되어 있지 않습니다.</span>' :
+      gas.state === 'ok' ? `<span class="text-teal"><i class="ic ic-okc mr-1"></i>동기화됨 · ${fmtTime(c.lastGasSync)}</span>` :
+      gas.state === 'error' ? `<span class="text-coral"><i class="ic ic-info mr-1"></i>${esc(gas.lastError)}</span>` :
+      gas.state === 'offline' ? '<span class="text-yellow">오프라인 상태입니다. 인터넷이 연결되면 자동으로 동기화합니다.</span>' :
+      gas.state === 'conflict' ? '<span class="text-yellow">시트와 이 PC의 데이터가 서로 달라 확인이 필요합니다. [지금 동기화]를 눌러 주세요.</span>' :
       '<span class="text-primary">동기화 중…</span>';
-    const fileLine = !fileSync.supported ? '<span class="text-slate-500">이 브라우저는 PC 파일 자동 저장을 지원하지 않습니다. 크롬이나 엣지에서 열어 주세요.</span>' :
-      !fileSync.handle ? '<span class="text-slate-500">연결된 파일이 없습니다.</span>' :
-      fileSync.perm === 'granted' && fileSync.conflict ? `<span class="text-amber-700"><b>${esc(fileSync.handle.name)}</b> · 파일과 이 PC가 따로 수정되었습니다. 상단의 [PC 파일 확인 필요]를 눌러 주세요. 고를 때까지 파일에는 저장하지 않습니다.</span>` :
-      fileSync.perm === 'granted' && fileSync.bad ? `<span class="text-red-600"><b>${esc(fileSync.handle.name)}</b> · 파일 형식을 읽을 수 없어 저장하지 않습니다.</span>` :
-      fileSync.perm === 'granted' ? `<span class="text-green-700"><i class="fa-solid fa-circle-check mr-1"></i><b>${esc(fileSync.handle.name)}</b> 에 자동 저장 중 · 마지막 저장 ${fmtTime(c.lastFileSave)}</span>` :
-      `<span class="text-amber-700"><b>${esc(fileSync.handle.name)}</b> · 파일 접근 허용이 필요합니다.</span>`;
+    const fileLine = !fileSync.supported ? '<span class="text-muted">이 브라우저는 PC 파일 자동 저장을 지원하지 않습니다. 크롬이나 엣지에서 열어 주세요.</span>' :
+      !fileSync.handle ? '<span class="text-muted">연결된 파일이 없습니다.</span>' :
+      fileSync.perm === 'granted' && fileSync.conflict ? `<span class="text-yellow"><b>${esc(fileSync.handle.name)}</b> · 파일과 이 PC가 따로 수정되었습니다. 상단의 [PC 파일 확인 필요]를 눌러 주세요. 고를 때까지 파일에는 저장하지 않습니다.</span>` :
+      fileSync.perm === 'granted' && fileSync.bad ? `<span class="text-coral"><b>${esc(fileSync.handle.name)}</b> · 파일 형식을 읽을 수 없어 저장하지 않습니다.</span>` :
+      fileSync.perm === 'granted' ? `<span class="text-teal"><i class="ic ic-okc mr-1"></i><b>${esc(fileSync.handle.name)}</b> 에 자동 저장 중 · 마지막 저장 ${fmtTime(c.lastFileSave)}</span>` :
+      `<span class="text-yellow"><b>${esc(fileSync.handle.name)}</b> · 파일 접근 허용이 필요합니다.</span>`;
 
-    v.innerHTML = `
-      <div class="fade-in max-w-3xl mx-auto space-y-6">
+    v.innerHTML = this.subNav() + `
+      <div class="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
 
-        <div class="card bg-primary-soft/40 border-blue-200">
-          <h3 class="card-title"><i class="fa-solid fa-cloud text-primary"></i>구글 스프레드시트 실시간 동기화</h3>
-          <p class="text-sm text-slate-600 mt-1">구글 Apps Script로 발급받은 웹 앱 URL과 보안 토큰을 입력하면, 데이터가 구글 시트에 자동으로 저장됩니다.</p>
+        <div class="card">
+          <h3 class="card-title"><i class="ic ic-cloud text-primary"></i>구글 스프레드시트 실시간 동기화</h3>
+          <p class="text-sm text-muted mt-1">구글 Apps Script로 발급받은 웹 앱 URL과 보안 토큰을 입력하면, 데이터가 구글 시트에 자동으로 저장됩니다.</p>
           <form id="gas-form" class="mt-4 space-y-3">
             <div><label class="label">웹 앱 URL</label><input id="gas-url" class="input" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(c.gasUrl)}"></div>
             <div><label class="label">보안 토큰</label>
               <div class="flex gap-2"><input id="gas-token" type="password" class="input" placeholder="initSetup 실행 로그에 나온 토큰" value="${esc(c.gasToken)}">
-              <button type="button" class="btn-ghost shrink-0" onclick="const t=$('#gas-token'); t.type=t.type==='password'?'text':'password'"><i class="fa-solid fa-eye"></i></button></div>
+              <button type="button" class="btn-ghost shrink-0" onclick="const t=$('#gas-token'); t.type=t.type==='password'?'text':'password'"><i class="ic ic-eye"></i></button></div>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button type="submit" class="btn-primary"><i class="fa-solid fa-link"></i>연동하기</button>
+              <button type="submit" class="btn-outline"><i class="ic ic-link"></i>연동하기</button>
               ${gas.enabled() ? `
-                <button type="button" class="btn-outline" onclick="app.manualSync()"><i class="fa-solid fa-rotate"></i>지금 동기화</button>
-                <button type="button" class="btn-outline" onclick="app.openSheetBackups()"><i class="fa-solid fa-clock-rotate-left"></i>시트 백업에서 복원</button>
+                <button type="button" class="btn-outline" onclick="app.manualSync()"><i class="ic ic-again"></i>지금 동기화</button>
+                <button type="button" class="btn-outline" onclick="app.openSheetBackups()"><i class="ic ic-history"></i>시트 백업에서 복원</button>
                 <button type="button" class="btn-danger" onclick="app.disconnectGas()">연동 해제</button>` : ''}
             </div>
             <p class="text-sm">${gasLine}</p>
           </form>
-          <details class="mt-4 bg-white rounded-lg border border-blue-100 px-4 py-3">
-            <summary class="text-sm font-semibold cursor-pointer text-primary"><i class="fa-solid fa-chevron-right chev text-xs mr-1 transition-transform"></i>처음 설정하는 방법</summary>
-            <ol class="list-decimal pl-5 mt-3 space-y-1.5 text-sm text-slate-600">
+          <details class="mt-4 bg-tile rounded-lg border border-edge px-4 py-3">
+            <summary class="text-sm font-semibold cursor-pointer text-primary"><i class="ic ic-next chev text-xs mr-1 transition-transform"></i>처음 설정하는 방법</summary>
+            <ol class="list-decimal pl-5 mt-3 space-y-1.5 text-sm text-muted">
               <li>구글 드라이브에서 <b>새 스프레드시트</b>를 만들고, 메뉴 <b>확장 프로그램 → Apps Script</b>를 엽니다.</li>
               <li>기존 코드를 모두 지우고 함께 드린 <b>Code.gs</b> 내용을 붙여넣은 뒤 저장합니다.</li>
               <li>위쪽 함수 선택에서 <b>initSetup</b>을 고르고 <b>실행</b> → 권한을 허용합니다. 아래 <b>실행 로그</b>에 나온 <b>보안 토큰</b>을 복사합니다.</li>
               <li><b>배포 → 새 배포</b> → 유형 <b>웹 앱</b>, 실행 사용자 <b>나</b>, 액세스 권한 <b>모든 사용자</b>로 배포하고 <b>웹 앱 URL</b>을 복사합니다.</li>
               <li>이 화면에 URL과 토큰을 붙여넣고 <b>[연동하기]</b>를 누릅니다.</li>
             </ol>
-            <p class="text-xs text-slate-500 mt-3">※ 다른 PC에서도 같은 URL·토큰을 입력하면 같은 데이터를 함께 씁니다. 토큰은 비밀번호처럼 다른 사람에게 알려 주지 마세요.</p>
+            <p class="text-xs text-muted mt-3">※ 다른 PC에서도 같은 URL·토큰을 입력하면 같은 데이터를 함께 씁니다. 토큰은 비밀번호처럼 다른 사람에게 알려 주지 마세요.</p>
           </details>
         </div>
 
         <div class="card">
-          <h3 class="card-title"><i class="fa-solid fa-hard-drive text-slate-600"></i>PC 저장 파일 (자동 저장)</h3>
-          <p class="text-sm text-slate-600 mt-1">내 컴퓨터의 JSON 파일 하나에 변경 내용을 자동으로 저장합니다. OneDrive 폴더에 두면 클라우드 백업도 함께 됩니다.</p>
+          <h3 class="card-title"><i class="ic ic-monitor text-muted"></i>PC 저장 파일 (자동 저장)</h3>
+          <p class="text-sm text-muted mt-1">내 컴퓨터의 JSON 파일 하나에 변경 내용을 자동으로 저장합니다. OneDrive 폴더에 두면 클라우드 백업도 함께 됩니다.</p>
           <p class="text-sm mt-3">${fileLine}</p>
           ${fileSync.supported ? `
           <div class="flex flex-wrap gap-2 mt-4">
-            ${fileSync.handle && fileSync.perm !== 'granted' ? '<button class="btn-primary" onclick="fileSync.requestIfNeeded().then(()=>app.render())"><i class="fa-solid fa-unlock"></i>파일 접근 허용</button>' : ''}
-            <button class="btn-outline" onclick="fileSync.create()"><i class="fa-solid fa-file-circle-plus"></i>새 저장 파일 만들기</button>
-            <button class="btn-outline" onclick="fileSync.open()"><i class="fa-solid fa-folder-open"></i>기존 파일 연결</button>
+            ${fileSync.handle && fileSync.perm !== 'granted' ? '<button class="btn-primary" onclick="fileSync.requestIfNeeded().then(()=>app.render())"><i class="ic ic-unlock"></i>파일 접근 허용</button>' : ''}
+            <button class="btn-outline" onclick="fileSync.create()"><i class="ic ic-doc"></i>새 저장 파일 만들기</button>
+            <button class="btn-outline" onclick="fileSync.open()"><i class="ic ic-folder"></i>기존 파일 연결</button>
             ${fileSync.handle ? '<button class="btn-danger" onclick="fileSync.disconnect()">연결 해제</button>' : ''}
           </div>
-          <p class="text-xs text-slate-400 mt-3">※ 브라우저 보안 때문에, 컴퓨터를 다시 켠 뒤에는 잠금 해제할 때 "파일 접근 허용" 창이 한 번 뜰 수 있어요.</p>` : ''}
+          <p class="text-xs text-muted mt-3">※ 브라우저 보안 때문에, 컴퓨터를 다시 켠 뒤에는 잠금 해제할 때 "파일 접근 허용" 창이 한 번 뜰 수 있어요.</p>` : ''}
         </div>
 
         <div class="card">
-          <h3 class="card-title"><i class="fa-solid fa-database text-primary"></i>오프라인 데이터 백업 및 복원 (.json)</h3>
+          <h3 class="card-title"><i class="ic ic-database text-primary"></i>오프라인 데이터 백업 및 복원 (.json)</h3>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-            <button class="btn-outline py-3" onclick="app.downloadJson()"><i class="fa-solid fa-download"></i>로컬 백업하기 (.json)</button>
-            <label class="btn-outline py-3"><i class="fa-solid fa-upload"></i>로컬 복원하기 (.json)<input type="file" accept=".json,application/json" class="hidden" onchange="app.restoreJson(event)"></label>
-            <button class="btn-outline py-3" onclick="app.downloadRecordsExcel()"><i class="fa-solid fa-file-excel"></i>상담 기록 엑셀로 받기</button>
-            <button class="btn-ghost py-3" onclick="app.openCopies()"><i class="fa-solid fa-clock-rotate-left"></i>보관 사본 (${copies.list.length}개)</button>
+            <button class="btn-outline py-3" onclick="app.downloadJson()"><i class="ic ic-download"></i>로컬 백업하기 (.json)</button>
+            <label class="btn-outline py-3"><i class="ic ic-upload"></i>로컬 복원하기 (.json)<input type="file" accept=".json,application/json" class="hidden" onchange="app.restoreJson(event)"></label>
+            <button class="btn-outline py-3" onclick="app.downloadRecordsExcel()"><i class="ic ic-grid"></i>상담 기록 엑셀로 받기</button>
+            <button class="btn-ghost py-3" onclick="app.openCopies()"><i class="ic ic-history"></i>보관 사본 (${copies.list.length}개)</button>
           </div>
-          <p class="text-xs text-slate-500 mt-3">※ 보관 사본: 파일·시트·백업의 데이터로 바꾸거나 충돌을 정리할 때, 바뀌기 전 데이터를 이 PC에 최근 10개까지 자동으로 남깁니다. 복원해도 PIN은 지금 PIN 그대로입니다.</p>
-          <p class="text-xs text-slate-400 mt-1">※ 마지막 수정: ${fmtTime(store.data.updatedAt)} · 학생 ${store.data.students.length}명 · 상담 기록 ${store.data.records.length}건 · 계획 ${store.data.plans.length}개</p>
+          <p class="text-xs text-muted mt-3">※ 보관 사본: 파일·시트·백업의 데이터로 바꾸거나 충돌을 정리할 때, 바뀌기 전 데이터를 이 PC에 최근 10개까지 자동으로 남깁니다. 복원해도 PIN은 지금 PIN 그대로입니다.</p>
+          <p class="text-xs text-muted mt-1">※ 마지막 수정: ${fmtTime(store.data.updatedAt)} · 학생 ${store.data.students.length}명 · 상담 기록 ${store.data.records.length}건 · 계획 ${store.data.plans.length}개</p>
         </div>
 
         <div class="card">
-          <h3 class="card-title"><i class="fa-solid fa-shield-halved text-primary"></i>보안 설정 (PIN 변경)</h3>
+          <h3 class="card-title"><i class="ic ic-shield text-primary"></i>보안 설정 (PIN 변경)</h3>
           <form id="pin-form" class="mt-4 space-y-3" autocomplete="off">
             <div class="sm:w-1/2"><label class="label">현재 PIN</label><input id="pin-cur" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="••••••"></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div><label class="label">새 PIN (숫자 6~8자리)</label><input id="pin-new" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="••••••"></div>
               <div><label class="label">새 PIN 확인</label><input id="pin-new2" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="••••••"></div>
             </div>
-            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i>PIN 번호 변경</button>
+            <button type="submit" class="btn-outline"><i class="ic ic-ok"></i>PIN 번호 변경</button>
           </form>
-          <div class="border-t border-slate-100 mt-5 pt-4 flex flex-wrap items-center gap-3">
-            <label class="text-sm font-medium text-slate-700">자동 잠금</label>
+          <div class="border-t border-edge mt-5 pt-4 flex flex-wrap items-center gap-3">
+            <label class="text-sm font-medium text-fg">자동 잠금</label>
             <select class="input w-auto" onchange="store.data.settings.autoLockMin=Number(this.value); commit(); toast('자동 잠금 시간을 바꿨습니다.')">
               ${[[0, '사용 안 함'], [5, '5분 동안 사용하지 않으면'], [10, '10분 동안 사용하지 않으면'], [30, '30분 동안 사용하지 않으면'], [60, '1시간 동안 사용하지 않으면']].map(([n, l]) => `<option value="${n}" ${Number(store.data.settings.autoLockMin) === n ? 'selected' : ''}>${l}</option>`).join('')}
             </select>
           </div>
-          <p class="text-xs text-slate-400 mt-3">※ PIN은 화면 잠금용입니다. 데이터는 암호화되어 있지 않으므로 PC 로그인 암호·디스크 암호화(BitLocker)와 함께 쓰세요. 변경한 PIN은 이 PC·PC 파일·구글 시트에 함께 저장됩니다. 잊으면 복구할 수 없습니다.</p>
+          <p class="text-xs text-muted mt-3">※ PIN은 화면 잠금용입니다. 데이터는 암호화되어 있지 않으므로 PC 로그인 암호·디스크 암호화(BitLocker)와 함께 쓰세요. 변경한 PIN은 이 PC·PC 파일·구글 시트에 함께 저장됩니다. 잊으면 복구할 수 없습니다.</p>
         </div>
       </div>`;
     $('#gas-form').addEventListener('submit', e => this.connectGas(e));
@@ -1994,15 +2261,15 @@ const app = {
     if (!Array.isArray(list)) list = [];
     this._sheetBackups = list;
     this.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 fade-in max-h-[90vh] flex flex-col">
+      <div class="bg-tile rounded-xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
         <h3 class="text-lg font-bold mb-1">시트 백업에서 복원</h3>
-        <p class="text-sm text-slate-500 mb-4">시트의 "_백업" 탭에 자동으로 쌓인 이전 데이터입니다. 고른 시점의 데이터로 되돌립니다.</p>
+        <p class="text-sm text-muted mb-4">시트의 "_백업" 탭에 자동으로 쌓인 이전 데이터입니다. 고른 시점의 데이터로 되돌립니다.</p>
         <div class="overflow-y-auto flex-1 space-y-2">
           ${list.length ? list.map((b, i) => `
-            <button class="w-full text-left border border-slate-200 rounded-lg px-4 py-3 hover:border-primary hover:bg-primary-soft/40" onclick="app.restoreSheetBackup(${i})">
+            <button class="w-full text-left border border-edge rounded-lg px-4 py-3 hover:border-primary hover:bg-pill" onclick="app.restoreSheetBackup(${i})">
               <div class="font-semibold text-sm">${esc(b.time)}</div>
-              <div class="text-xs text-slate-500">${esc(b.reason)} · 학생 ${esc(b.students)}명 · 기록 ${esc(b.records)}건</div>
-            </button>`).join('') : '<p class="text-center text-slate-400 py-8">아직 백업이 없습니다.</p>'}
+              <div class="text-xs text-muted">${esc(b.reason)} · 학생 ${esc(b.students)}명 · 기록 ${esc(b.records)}건</div>
+            </button>`).join('') : '<p class="text-center text-muted py-8">아직 백업이 없습니다.</p>'}
         </div>
         <div class="flex justify-end pt-4"><button class="btn-ghost" onclick="app.closeModal()">닫기</button></div>
       </div>`);
@@ -2069,21 +2336,21 @@ const app = {
   openCopies() {
     const list = copies.list;
     this.openModal(`
-      <div class="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6 fade-in max-h-[90vh] flex flex-col">
+      <div class="bg-tile rounded-xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col">
         <h3 class="text-lg font-bold mb-1">보관 사본</h3>
-        <p class="text-sm text-slate-500 mb-4">데이터가 통째로 바뀌기 직전의 사본입니다(이 PC에만 최근 10개). 되돌려도 PIN은 지금 PIN 그대로입니다.</p>
+        <p class="text-sm text-muted mb-4">데이터가 통째로 바뀌기 직전의 사본입니다(이 PC에만 최근 10개). 되돌려도 PIN은 지금 PIN 그대로입니다.</p>
         <div class="overflow-y-auto flex-1 space-y-2">
           ${list.length ? list.map((c, i) => `
-            <div class="border border-slate-200 rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+            <div class="border border-edge rounded-lg px-4 py-3 flex items-center justify-between gap-3">
               <div class="min-w-0">
                 <div class="font-semibold text-sm">${fmtTime(c.savedAt)}</div>
-                <div class="text-xs text-slate-500 truncate" title="${esc(c.label)}">${esc(c.label)} · 학생 ${Number(c.students)}명 · 기록 ${Number(c.records)}건</div>
+                <div class="text-xs text-muted truncate" title="${esc(c.label)}">${esc(c.label)} · 학생 ${Number(c.students)}명 · 기록 ${Number(c.records)}건</div>
               </div>
               <div class="flex gap-1 shrink-0">
-                <button class="btn-ghost px-2 py-1 text-xs" onclick="app.downloadCopy(${i})" title="JSON으로 내려받기"><i class="fa-solid fa-download"></i></button>
+                <button class="btn-ghost px-2 py-1 text-xs" onclick="app.downloadCopy(${i})" title="JSON으로 내려받기"><i class="ic ic-download"></i></button>
                 <button class="btn-outline px-2 py-1 text-xs" onclick="app.restoreCopy(${i})">되돌리기</button>
               </div>
-            </div>`).join('') : '<p class="text-center text-slate-400 py-8">아직 보관 사본이 없습니다.</p>'}
+            </div>`).join('') : '<p class="text-center text-muted py-8">아직 보관 사본이 없습니다.</p>'}
         </div>
         <div class="flex justify-end pt-4"><button class="btn-ghost" onclick="app.closeModal()">닫기</button></div>
       </div>`);
@@ -2131,17 +2398,31 @@ const app = {
   },
 
   /* ---------- 모달 ---------- */
-  openModal(html) {
+  openModal(html, { page = false } = {}) {
     const root = $('#modal-root');
     root.innerHTML = html;
+    root.classList.toggle('page', page);
+    document.body.classList.toggle('writing', page);
+    $('#view').inert = true;
     root.classList.remove('hidden');
     root.classList.add('flex');
+    root.scrollTop = 0;
   },
   closeModal() {
     const root = $('#modal-root');
     root.classList.add('hidden');
-    root.classList.remove('flex');
+    root.classList.remove('flex', 'page');
+    document.body.classList.remove('writing');
+    $('#view').inert = false;
     root.innerHTML = '';
+  },
+  /** 사용자가 창을 떠날 때(취소·Esc·다른 메뉴). 쓰던 상담 기록이 있으면 먼저 묻는다. 떠났으면 true */
+  leaveModal() {
+    const c = $('#rf-content');
+    if (c && c.value.trim() !== this._recInit && !confirm('쓰던 상담 기록을 저장하지 않고 나갈까요?')) return false;
+    if (this._conflictResolve) this._conflictResolve(null);   // 충돌 창을 그냥 닫으면 '나중에'로 처리한다
+    else this.closeModal();
+    return true;
   }
 };
 
@@ -2152,16 +2433,16 @@ function showWebBlock() {
   document.title = '다운로드해서 쓰세요';
   document.body.innerHTML = `
     <section class="min-h-screen flex items-center justify-center px-4">
-      <div class="w-full max-w-lg text-center bg-white rounded-xl border border-slate-200 shadow-sm p-8">
-        <div class="w-20 h-20 mx-auto rounded-full bg-primary-soft flex items-center justify-center mb-6">
-          <i class="fa-solid fa-download text-3xl text-primary"></i>
+      <div class="w-full max-w-lg text-center bg-tile rounded-xl border border-edge shadow-sm p-8">
+        <div class="w-20 h-20 mx-auto rounded-full bg-pill flex items-center justify-center mb-6">
+          <i class="ic ic-download text-3xl text-primary"></i>
         </div>
         <h1 class="text-2xl font-bold mb-3">다운로드해서 쓰세요</h1>
-        <p class="text-slate-700 text-sm leading-relaxed">이 앱은 학생 상담 정보를 다루므로 <b>웹 주소에서는 쓸 수 없습니다.</b><br>
+        <p class="text-fg text-sm leading-relaxed">이 앱은 학생 상담 정보를 다루므로 <b>웹 주소에서는 쓸 수 없습니다.</b><br>
         파일을 내 컴퓨터에 내려받은 뒤, 내려받은 파일을 더블클릭해서 여세요.</p>
-        <p class="text-slate-500 text-xs mt-4 leading-relaxed">웹 주소에서 입력한 정보는 같은 사이트의 다른 페이지와 브라우저 저장 공간을 함께 쓰게 되어 안전하지 않습니다.<br>
+        <p class="text-muted text-xs mt-4 leading-relaxed">웹 주소에서 입력한 정보는 같은 사이트의 다른 페이지와 브라우저 저장 공간을 함께 쓰게 되어 안전하지 않습니다.<br>
         이 화면에서는 입력과 저장이 막혀 있습니다.</p>
-        <p class="text-xs text-slate-300 mt-6">v${APP_VERSION} · ${APP_DATE}</p>
+        <p class="text-xs text-muted mt-6">v${APP_VERSION} · ${APP_DATE}</p>
       </div>
     </section>`;
 }
